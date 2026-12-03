@@ -18,7 +18,7 @@ namespace Simplic.OxS.Server.Filter
         /// The <see cref="HttpContext.Items"/> key under which <see cref="AuthorizeInternalApiKeyAttribute"/>
         /// notes that the request presented the host's internal key.
         /// </summary>
-        internal const string InternalKeyAdmittedItem = "Simplic.OxS.InternalKeyAdmitted";
+        internal const string InternalKeyAdmittedItem = AuthorizeInternalApiKeyAttribute.AdmittedItemKey;
 
         /// <summary>
         /// Reads the user and the organisation of a request, or null where none of the rules
@@ -49,7 +49,7 @@ namespace Simplic.OxS.Server.Filter
         }
 
         /// <summary>Whether the request presented the host's internal key and the key was checked.</summary>
-        internal static bool InternalKeyAdmitted(HttpContext httpContext) => httpContext.Items.ContainsKey(InternalKeyAdmittedItem);
+        internal static bool InternalKeyAdmitted(HttpContext httpContext) => AuthorizeInternalApiKeyAttribute.IsAdmitted(httpContext);
 
         private static (Guid? UserId, Guid? OrganizationId) FromClaims(HttpContext httpContext) =>
             (Claim(httpContext, "Id"), Claim(httpContext, "OId"));

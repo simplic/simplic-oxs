@@ -83,8 +83,12 @@ namespace Simplic.OxS.Server
             // The service's class maps and serializers, before anything looks a serializer up.
             EnsureBsonClassMaps();
 
+            // Add ABAC runtime before the bus, so its consumer can be registered with MassTransit
+            if (UseAbac)
+                services.AddAbacRuntime(Configuration);
+
             // Add RabbitMq context and bind configuration
-            services.AddRabbitMQ(Configuration, ConfigureEndpointConventions);
+            services.AddRabbitMQ(Configuration, ConfigureEndpointConventions, UseAbac ? AbacRuntimeExtension.AddAbacConsumers : null);
 
             // Add Grpc Server
             services.AddGrpcServer(ConfigureGrpc);
@@ -488,6 +492,15 @@ namespace Simplic.OxS.Server
         /// <param name="services">Service collection</param>
         /// <param name="settings">MessageBroker settings</param>
         protected virtual void ConfigureEndpointConventions(IServiceCollection services, MessageBrokerSettings settings) { }
+
+        /// <summary>
+        /// Enables ABAC for this service. When <c>true</c>, the bootstrap registers the ABAC runtime
+        /// (<see cref="AbacRuntimeExtension.AddAbacRuntime(IServiceCollection, IConfiguration)"/>) and the
+        /// <see cref="Abac.Sync.AbacPolicySetActivatedConsumer"/>, so policy changes are synchronized immediately.
+        /// Repositories opt in per entity via <c>AbacReadAction</c>. Requires <c>InternalHosts__identity</c>.
+        /// Default: <c>false</c>.
+        /// </summary>
+        protected virtual bool UseAbac => false;
 
         /// <summary>
         /// Method that should be used for added additional auth schemes/methods

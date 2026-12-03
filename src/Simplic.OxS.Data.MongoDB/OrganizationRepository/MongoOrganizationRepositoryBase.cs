@@ -1,7 +1,7 @@
 using HotChocolate;
 using HotChocolate.Data;
+using MongoDB.Bson;
 using MongoDB.Driver;
-using Simplic.OxS.ABAC.Policy;
 using Simplic.OxS.Data.MongoDB.Abac;
 
 namespace Simplic.OxS.Data.MongoDB
@@ -51,17 +51,24 @@ namespace Simplic.OxS.Data.MongoDB
         /// </summary>
         /// <exception cref="AbacAccessDeniedException">The read action is denied entirely.</exception>
         protected async Task<FilterDefinition<TDocument>> ApplyAbacReadFilterAsync(FilterDefinition<TDocument> filter, CancellationToken ct = default)
-        {
-            var action = AbacReadAction;
-            if (string.IsNullOrWhiteSpace(action) || AbacReadFilterProvider == null || AbacDataScope.IsReadFilterSuppressed)
-                return filter;
+            => filter.ApplyAbacFilter(await AbacPipelineFilter.GetFilterJsonAsync(AbacReadFilterProvider, AbacReadAction, ct));
 
-            var decision = await AbacReadFilterProvider.GetReadFilterAsync(action, ct);
-            if (decision == null || decision.Decision != AbacDecision.Allow)
-                throw new AbacAccessDeniedException(action);
+        /// <summary>
+        /// Prepends a <c>$match</c> stage with the ABAC read filter of <see cref="AbacReadAction"/> to an aggregation
+        /// <paramref name="pipeline"/> on this repository's collection. Returns the pipeline unchanged when ABAC is not
+        /// configured or suppressed.
+        /// </summary>
+        /// <exception cref="AbacAccessDeniedException">The read action is denied entirely.</exception>
+        protected Task<BsonDocument[]> ApplyAbacReadFilterAsync(IEnumerable<BsonDocument> pipeline, CancellationToken ct = default)
+            => AbacPipelineFilter.PrependMatchAsync(pipeline, AbacReadFilterProvider, AbacReadAction, ct);
 
-            return filter.ApplyAbacFilter(decision.MongoDbFilterJson);
-        }
+        /// <summary>
+        /// Returns the ABAC read filter of another <paramref name="action"/> (e.g. the collection joined via
+        /// <c>$lookup</c>) as a filter document, or <c>null</c> when no restriction applies.
+        /// </summary>
+        /// <exception cref="AbacAccessDeniedException">The action is denied entirely.</exception>
+        protected Task<BsonDocument?> GetAbacReadMatchAsync(string action, CancellationToken ct = default)
+            => AbacPipelineFilter.GetMatchAsync(AbacReadFilterProvider, action, ct);
 
         public override async Task<TDocument> GetAsync(Guid id)
         {

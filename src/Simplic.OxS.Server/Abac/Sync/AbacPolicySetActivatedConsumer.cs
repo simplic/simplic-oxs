@@ -9,8 +9,13 @@ namespace Simplic.OxS.Server.Abac.Sync;
 /// Consumes <see cref="AbacPolicySetActivated"/> (trigger only) and pulls the new active set via
 /// <see cref="IAbacRuleSyncService"/> (§12.6).
 /// <para>
-/// MassTransit consumer discovery in <c>InitializeMassTransit</c> only scans the <b>entry assembly</b> for
-/// <see cref="ConsumerAttribute"/>. To activate this consumer, a service either
+/// Services that set <c>UseAbac => true</c> in their Bootstrap get this consumer registered automatically
+/// (<c>AbacRuntimeExtension.AddAbacConsumers</c>); nothing else is needed.
+/// </para>
+/// <para>
+/// Legacy activation (services calling <c>AddAbacRuntime</c> themselves): MassTransit consumer discovery in
+/// <c>InitializeMassTransit</c> only scans the <b>entry assembly</b> for <see cref="ConsumerAttribute"/>.
+/// To activate this consumer, such a service either
 /// <list type="bullet">
 ///   <item>declares an (empty) subclass in its own assembly — the inherited <c>[Consumer]</c> attribute is picked up:
 ///   <code>public class AbacPolicySetActivatedConsumer : Simplic.OxS.Server.Abac.Sync.AbacPolicySetActivatedConsumer

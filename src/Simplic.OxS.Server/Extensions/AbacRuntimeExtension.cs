@@ -1,3 +1,5 @@
+using System.Reflection;
+using MassTransit;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,11 +28,16 @@ public static class AbacRuntimeExtension
     ///   <item><see cref="IAbacEvaluator"/> → <see cref="AbacEvaluator"/> (scoped; L1 cache via <c>IMemoryCache</c>)</item>
     ///   <item><see cref="IAbacRuleSetClient"/> → <see cref="AbacRuleSetHttpClient"/> (typed HttpClient), <see cref="IAbacRuleSyncService"/> → <see cref="AbacRuleSyncService"/> (scoped)</item>
     ///   <item><see cref="IAbacRuleStore"/> → <see cref="MongoAbacRuleStore"/> and the <see cref="AbacRuleSyncBackgroundService"/> — only when <see cref="IMongoContext"/> is registered</item>
-    ///   <item><see cref="IAbacReadFilterProvider"/> → <see cref="AbacReadFilterProvider"/>, <see cref="AbacBusGuard"/>, <see cref="IAbacSignalRFilter"/> → <see cref="AbacSignalRBroadcastFilter"/> (scoped)</item>
+    ///   <item><see cref="IAbacReadFilterProvider"/> → <see cref="AbacReadFilterProvider"/> (exempts background work and
+    ///   internal-key requests), <see cref="AbacBusGuard"/>, <see cref="IAbacSignalRFilter"/> → <see cref="AbacSignalRBroadcastFilter"/> (scoped)</item>
     ///   <item><see cref="AbacAccessDeniedExceptionFilter"/> as global MVC filter (→ 403)</item>
     /// </list>
-    /// The <see cref="AbacPolicySetActivatedConsumer"/> must be activated by the service (see its documentation).
-    /// <para>Call this from your Bootstrap's <c>RegisterServices</c> override: <c>services.AddAbacRuntime();</c></para>
+    /// <para>
+    /// Preferred: override <c>UseAbac => true</c> in the service's Bootstrap. It calls this method and also registers the
+    /// <see cref="AbacPolicySetActivatedConsumer"/> (<see cref="AddAbacConsumers"/>). Calling this method directly
+    /// (e.g. from <c>RegisterServices</c>) still works, but then the consumer must be activated by the service
+    /// (see its documentation).
+    /// </para>
     /// </summary>
     public static IServiceCollection AddAbacRuntime(this IServiceCollection services)
     {
@@ -93,6 +100,37 @@ public static class AbacRuntimeExtension
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers the framework ABAC consumers with MassTransit: the <see cref="AbacPolicySetActivatedConsumer"/>,
+    /// unless the entry assembly already declares a subclass of it (legacy activation, see its documentation) —
+    /// registering both would sync every policy change twice. Used by <c>Bootstrap</c> when <c>UseAbac</c> is set.
+    /// </summary>
+    public static void AddAbacConsumers(IBusRegistrationConfigurator configurator)
+    {
+        if (!HasEntryAssemblySubclass(typeof(AbacPolicySetActivatedConsumer)))
+            configurator.AddConsumer<AbacPolicySetActivatedConsumer>();
+    }
+
+    /// <summary>Whether the entry assembly declares a non-abstract subclass of <paramref name="baseType"/>.</summary>
+    internal static bool HasEntryAssemblySubclass(Type baseType)
+    {
+        var entryAssembly = Assembly.GetEntryAssembly();
+        if (entryAssembly == null)
+            return false;
+
+        Type?[] types;
+        try
+        {
+            types = entryAssembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            types = ex.Types;
+        }
+
+        return types.Any(t => t is { IsAbstract: false } && t != baseType && baseType.IsAssignableFrom(t));
     }
 
     /// <summary>Supports <c>Abac:Sync:ActionPrefixes</c> given as a comma-separated scalar string.</summary>

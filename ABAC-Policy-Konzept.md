@@ -531,7 +531,9 @@ verfügbar sein. Fehlt eines davon, wird **kein** ABAC-Filter angewendet. Kanäl
   müssen ihre Daten über das Repository bzw. einen ABAC-gefilterten `IExecutable` beziehen.
 - **gRPC:** `GrpcSecurityInterceptor`/`GrpcAuthenticationMiddleware` setzen Subject/Org-Kontext
   wie die HTTP-Pipeline; die Daten kommen über das Repository.
-- **Internal Client:** leitet Org-/User-Kontext und Service-Namen weiter (§17.4).
+- **Internal Client:** leitet Org-/User-Kontext und Service-Namen weiter (§17.4). Endpunkte von
+  `OxSInternalController` und Code ohne HTTP-Kontext sind vom Lesefilter ausgenommen
+  (Systempfade, §17.4). Das Egress-Inventar listet jeden internen Endpunkt mit seinem Zweck.
 - **Exports/Reports:** liegen in den einzelnen Fach-Services; sie müssen das Repository nutzen.
   Jeder Service erstellt beim ABAC-Rollout ein **Egress-Inventar** (Liste aller Endpunkte mit
   Datenausgabe + Nachweis der Repository-Nutzung).
@@ -753,14 +755,18 @@ if (errors.Any())
 
 ### 10.3 Policy-Verwaltung: Berechtigung & Audit
 
-**Berechtigung der Admin-Endpunkte** (Policies **und** Feld-Mappings, §12.7) — beide Bedingungen
-müssen erfüllt sein:
+**Berechtigung der Admin-Endpunkte** (Policies **und** Feld-Mappings, §12.7):
 1. **Rollen-Gate (außerhalb von ABAC):** Nur User mit Rolle **`owner`** oder **`admin`** dürfen die
-   Endpunkte überhaupt aufrufen. Das verhindert, dass sich eine Organisation über eine
-   fehlerhafte Policy selbst aussperrt.
-2. **ABAC:** Zusätzlich über eigene Actions geschützt:
+   Endpunkte überhaupt aufrufen.
+2. **Owner-Break-Glass** *(entschieden 2026-11-13)*: Die Rolle **`owner`** passiert die
+   Admin-Endpunkte **immer** — auch wenn keine passende Allow-Rule existiert oder eine Deny-Rule
+   greift. Nur so kann sich eine Organisation über eine fehlerhafte Policy nicht selbst aussperren
+   (im Test hatte ein Set mit nur `oxs:contact:read` den Owner von der Policy-API ausgeschlossen).
+   Jede Owner-Änderung bleibt über das Audit nachvollziehbar.
+3. **ABAC (für `admin`):** Zusätzlich über eigene Actions geschützt:
    `oxs:abac-policy:read`, `oxs:abac-policy:write`, `oxs:abac-policy:activate`
-   (analog für Mappings `oxs:abac-mapping:*`).
+   (analog für Mappings `oxs:abac-mapping:*`). Ohne aktive Policies (kein Set / bestätigt leer)
+   genügt das Rollen-Gate (Bootstrap).
 
 ~~**Rollen-Quelle** *(entschieden 2026-10-26)*: JWT-Claim `Roles`
 (JSON-Array, wie von `AbacSubjectFactory` gelesen) enthält `owner` oder `admin`.~~
@@ -1198,6 +1204,8 @@ AbacFieldMappingSet (Collection abac.field-mappings, je Org ein Dokument, versio
 | 6 | Message-Bus | Konsumierende Kopien: acken + überspringen; Such-Indexierung ausgenommen | ✅ bestätigt | §7.6 |
 | 7 | Release | NuGet-Release vor weiterer Integration; ProjectReference nicht mergen | ✅ bestätigt | §13.1 P0 |
 | 8 | Subject-Rollen/Teams *(2026-11-05)* | `Roles`/`Teams` nicht aus dem Token, sondern serverseitiger Identity-Lookup (gecacht, `Abac:Subject:Ttl` = 30 s); Grund: Entzug wirkt zeitnah, alter Auth-Endpunkt bleibt unverändert | ✅ bestätigt | §17.4, §10.3 |
+| 9 | Owner-Break-Glass *(2026-11-13)* | Rolle `owner` passiert die Admin-API immer (keine Selbst-Aussperrung durch fehlerhafte Policies); `admin` bleibt ABAC-geprüft | ✅ bestätigt | §10.3 |
+| 10 | Systempfade *(2026-12-03)* | Lesefilter gilt nicht für geprüfte `OxSInternalController`-Endpunkte und Code ohne HTTP-Kontext; Grund: Schreibvorgänge (z. B. Sendung mit Adressen) dürfen nicht an fehlenden Leserechten auf referenzierte Daten scheitern; Leseantworten dürfen nicht über interne Endpunkte angereichert werden | ✅ bestätigt | §17.4, §7.6 |
 
 ### Umsetzung — Referenz
 
@@ -1215,8 +1223,13 @@ AbacFieldMappingSet (Collection abac.field-mappings, je Org ein Dokument, versio
 **Runtime (`simplic-oxs`)**
 - Rule-Store `MongoAbacRuleStore` (`abac.compiled-rules`, Retention aktiv + vorheriger),
   `IAbacRuleSyncService`/`IAbacRuleSetClient` (Pull `GET /identity-api/v1/internal/AbacPolicySync/rule-set`,
-  `i-api-key` + `OrganizationId`-Header), `AbacPolicySetActivatedConsumer` (**nicht** auto-registriert –
-  Service leitet mit `[Consumer]` im eigenen Assembly ab), `AbacRuleSyncBackgroundService`.
+  `i-api-key` + `OrganizationId`-Header), `AbacPolicySetActivatedConsumer` (automatisch registriert, wenn der
+  Service in seinem Bootstrap `UseAbac => true` setzt; eine Ableitung im eigenen Assembly (Legacy) wird
+  erkannt und nicht doppelt registriert), `AbacRuleSyncBackgroundService`.
+- Bausteine für Services *(2026-12-03)*: `Bootstrap.UseAbac` (registriert Runtime und Consumer),
+  Systempfad-Ausnahme in `AbacReadFilterProvider` (§17.4), `AbacPipelineFilter` sowie
+  `ApplyAbacReadFilterAsync(pipeline)` / `GetAbacReadMatchAsync(action)` im Repository für
+  Aggregationen und `$lookup`, `AuthorizeInternalApiKeyAttribute.IsAdmitted`.
 - Konfig: `Abac:Sync:{Enabled, Interval=5m, MaxAge=1h, HardLimit=24h, PullTimeout=3s, FailureBackoff=30s,
   RedisTtl=60m, ActionPrefixes, Service, BaseUrl, Scheme, ApiVersion}`, `Abac:L1:{Enabled, Ttl=30s}`.
 - `AbacEvaluator`: Snapshot-basiert, Rollout-Fallback, Authorize (Action-Ebene) getrennt von
@@ -1230,9 +1243,11 @@ AbacFieldMappingSet (Collection abac.field-mappings, je Org ein Dokument, versio
 
 **Identity (`simplic-oxs-identity`)**
 - `AbacPolicyValidator`, `AbacMongoFilterBuilder`, PolicyId-Eindeutigkeit (409), Auto-Recompile,
-  Confirmed-Empty-Set statt Fehler, `abac.compiled-sets` (Quelle der Pull-API), Event-Publish.
+  Confirmed-Empty-Set statt Fehler (Org ohne Set wird beim ersten Pull lazy kompiliert → echte
+  `SetId`, *2026-11-13*), `abac.compiled-sets` (Quelle der Pull-API), Event-Publish.
 - Admin-Gate (`AbacAdminAuthorizer` + `AbacAdminAuthorizeAttribute`): Rolle owner/admin **und**
-  ABAC-Action; Bootstrap: bei leerem Set genügt die Rolle. Rollout-PUT nur `owner`.
+  ABAC-Action (für `admin`); `owner` = Break-Glass (immer erlaubt); Bootstrap: bei leerem Set genügt
+  die Rolle. Rollout-PUT nur `owner`.
 - Endpunkte: `AbacPolicy` (CRUD, `validate`, `compile`, `audit`, `rollout`), `AbacFieldMapping`
   (`GET`, `PUT`, `POST import`), `internal/AbacPolicySync` (`rule-set`, `field-mappings`; Internal-Key).
 - Collections: `abac.compiled-sets`, `abac.audit` (append-only), `abac.field-mappings`, `abac.rollout-settings`.
@@ -1559,7 +1574,25 @@ Authentifizierung bleibt unverändert (JWT bzw. API-Key/`InternalApiKey`). Für 
   `Abac:Subject:Timeout` (Default 3 s).
 - Begründung: Rollen/Teams im Token wären bis zum Ablauf unveränderlich (Entzug wirkt verspätet),
   blähen das Token auf und koppeln die Autorisierung an den Token-Aussteller.
-- Gleiche Engine, gleiche Deny-First-Semantik, **kein** Bypass für interne Aufrufe.
+- Gleiche Engine, gleiche Deny-First-Semantik, **kein** Bypass für interne Aufrufe auf
+  öffentlichen Endpunkten (JWT oder weitergeleiteter Kontext über `RemoteService`/gRPC/OxQL).
+- **Ausnahme Systempfade** *(entschieden 2026-12-03)*: Der Lesefilter des Repositorys
+  (`AbacReadFilterProvider`) greift **nicht**
+  1. für Endpunkte eines `OxSInternalController`, deren interner Key von
+     `AuthorizeInternalApiKeyAttribute` geprüft wurde. Das gilt auch, wenn der Aufruf Org-/User-Kontext
+     mitschickt. Diese Endpunkte sind von außen ohne das Service-Secret nicht erreichbar.
+  2. für Code ohne HTTP-Kontext (Bus-Consumer, Hintergrund-Jobs, Sync).
+
+  **Zweck:** Schreibvorgänge dürfen nicht an fehlenden Leserechten auf referenzierte fremde Daten
+  scheitern. Beispiel: Ein User speichert eine Sendung mit Adressen, darf die Adressen
+  (`oxs:contact.*:read`) aber nicht lesen. Logistics löst die Adressen trotzdem über den internen
+  Contact-Endpunkt auf.
+
+  **Regel für aufrufende Services:** Ungefiltert geladene Fremddaten dienen nur der Verarbeitung,
+  z. B. Auflösen, Validieren oder Übernehmen in die eigene Entität. Gespeicherte Kopien unterliegen
+  danach dem ABAC der eigenen Entität. Leseantworten an User dürfen Fremddaten **nicht** über
+  interne Endpunkte anreichern. Dafür ist der öffentliche Endpunkt mit dem Kontext des Users zu
+  nutzen. Das gehört ins Egress-Inventar (§7.6).
 - Fehlt nach der Authentifizierung ein gültiger Org-/User-Kontext, ist der User kein Mitglied der
   Organisation oder ist der Identity-Lookup nicht verfügbar → kein Subject → **DENY** (fail-closed).
 

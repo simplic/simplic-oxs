@@ -509,6 +509,8 @@ Abgedeckte Kanäle:
 - **REST-Controller** (List/Read/Commands)
 - **GraphQL (HotChocolate)** — Queries und Subscriptions
 - **gRPC-Endpunkte**
+- **OxQL** — eigener Pfad, weil die Engine am Repository vorbei liest: `AbacOxQLAccessPolicy`
+  filtert jede Aggregation und jeden Join (§17.4)
 - **Exports / Reports / Datei-Downloads**
 - **Internal Client** (Service-zu-Service-Antworten; gleiches Subject wie externe Aufrufer, §17.4)
 - **Suche (Elasticsearch)** — eigener Pfad über `BuildSearchFilterAsync` (§18)
@@ -1593,6 +1595,16 @@ Authentifizierung bleibt unverändert (JWT bzw. API-Key/`InternalApiKey`). Für 
   danach dem ABAC der eigenen Entität. Leseantworten an User dürfen Fremddaten **nicht** über
   interne Endpunkte anreichern. Dafür ist der öffentliche Endpunkt mit dem Kontext des Users zu
   nutzen. Das gehört ins Egress-Inventar (§7.6).
+- **OxQL** *(entschieden 2026-12-07)*: Die Ausnahme für Systempfade gilt **nicht** für OxQL, auch nicht
+  für die internen Routen (`internal/oxql/*`). Diese liefern Daten für Leseantworten an User. Ausgewertet
+  wird deshalb der weitergeleitete User (Header `UserId`/`OrganizationId`, nur nach geprüftem internem Key).
+  - Die Action ergibt sich aus der OxQL-Typ-Id: `logistics.shipment` → `oxs:logistics.shipment:read`.
+  - Abgefragter Typ verboten → **403** (öffentliche Routen). Nur ein verknüpfter Typ verboten → die Abfrage
+    läuft, die verknüpften Daten bleiben leer.
+  - Interner OxQL-Aufruf ohne User → keine Zeilen, sobald die Organisation eine Policy hat.
+  - Join auf eine Collection ohne OxQL-Typ (Contract 1) → leer, sobald die Organisation eine Policy hat.
+  - Organisation ohne Policy (`AllowAllWhenEmpty`) und Code ohne HTTP-Kontext → keine Einschränkung.
+  - Verknüpfte Daten anderer Services werden pro User bis zu 60 s gecacht. So lange kann ein Entzug nachwirken.
 - Fehlt nach der Authentifizierung ein gültiger Org-/User-Kontext, ist der User kein Mitglied der
   Organisation oder ist der Identity-Lookup nicht verfügbar → kein Subject → **DENY** (fail-closed).
 

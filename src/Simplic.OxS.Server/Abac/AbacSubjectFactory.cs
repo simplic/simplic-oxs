@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Simplic.OxS.ABAC.Runtime;
 using Simplic.OxS.ABAC.Subject;
 using Simplic.OxS.ABAC.Sync;
+using Simplic.OxS.Server.Filter;
 
 namespace Simplic.OxS.Server.Abac;
 
@@ -14,6 +15,7 @@ namespace Simplic.OxS.Server.Abac;
 /// Sources:
 /// <list type="bullet">
 ///   <item><c>Id</c> (user GUID) and <c>OId</c> (organisation GUID) — JWT claims (authentication unchanged).</item>
+///   <item>On a request whose internal key was checked: the forwarded user and organisation headers (<see cref="RequestIdentity"/>).</item>
 ///   <item>Roles and teams — resolved server-side from Identity via <see cref="IAbacSubjectAttributeProvider"/>,
 ///   keyed by (user, organisation) and cached for <c>Abac:Subject:Ttl</c>. They are <b>not</b> read from the token.</item>
 ///   <item>E-mail — <c>Email</c> / <see cref="ClaimTypes.Email"/> claim when present, otherwise from the Identity lookup.</item>
@@ -40,15 +42,30 @@ public class AbacSubjectFactory : IAbacSubjectFactory
     /// <inheritdoc/>
     public async Task<AbacSubject?> BuildSubjectAsync(CancellationToken ct = default)
     {
-        var user = _httpContextAccessor.HttpContext?.User;
-        if (user == null || user.Identity?.IsAuthenticated != true)
+        var httpContext = _httpContextAccessor.HttpContext;
+        if (httpContext == null)
             return null;
 
-        if (!Guid.TryParse(user.Claims.FirstOrDefault(c => c.Type == "Id")?.Value, out var userId))
-            return null;
+        var user = httpContext.User;
+        Guid userId, orgId;
 
-        if (!Guid.TryParse(user.Claims.FirstOrDefault(c => c.Type == "OId")?.Value, out var orgId))
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            if (!Guid.TryParse(user.Claims.FirstOrDefault(c => c.Type == "Id")?.Value, out userId))
+                return null;
+
+            if (!Guid.TryParse(user.Claims.FirstOrDefault(c => c.Type == "OId")?.Value, out orgId))
+                return null;
+        }
+        else if (RequestIdentity.InternalKeyAdmitted(httpContext)
+            && RequestIdentity.Read(httpContext, forwardedHeaders: true) is { UserId: { } forwardedUserId, OrganizationId: { } forwardedOrgId })
+        {
+            (userId, orgId) = (forwardedUserId, forwardedOrgId);
+        }
+        else
+        {
             return null;
+        }
 
         AbacSubjectAttributes? attributes;
         try

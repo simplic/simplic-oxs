@@ -51,7 +51,10 @@ vor dieser Verschiebung.
 6. Direkte Collection-Zugriffe (`Collection.Find`, `FindOneAndUpdate`, `Aggregate`, `AsQueryable`) mit
    `ApplyAbacReadFilterAsync` bzw. dem Pipeline-Helfer absichern.
 7. Guard-Test (wie `RepositoryAbacReadActionTest`): Jedes Org-Repo hat eine Action.
-8. Auf staging prüfen, z. B. mit Abschnitt 5 bis 7 der [Tester-Anleitung](ABAC-Tester-Anleitung.md) für den Service.
+8. Schreibrechte: jeder Controller bekommt `[AbacWrite(…)]` mit `oxs:{service}.{typ}:write`, Ausnahmen `[AbacNoWrite("Grund")]`.
+   Direkte Schreibzugriffe auf die Collection mit `ApplyAbacWriteFilter` absichern. Guard-Test:
+   `AbacWriteFilter.FindUnprotectedEndpoints` ist leer (Konzept §7.7).
+9. Auf staging prüfen, z. B. mit Abschnitt 5 bis 7 der [Tester-Anleitung](ABAC-Tester-Anleitung.md) für den Service.
 
 Das Risiko für Kunden ist gering: Organisationen **ohne Policy** behalten vollen Zugriff (`AllowAllWhenEmpty`).
 Zero Trust greift erst, wenn eine Organisation eine Policy hat. Deren Policy muss dann den neuen Service mit erlauben.

@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Configuration;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
+using MongoDB.Bson.Serialization.Serializers;
 using Simplic.OxS.Data.MongoDB;
 using Testcontainers.MongoDb;
 using Testcontainers.Redis;
@@ -15,6 +18,10 @@ public sealed class AbacContainersFixture : IAsyncLifetime
 {
     private MongoDbContainer? _mongo;
     private RedisContainer? _redis;
+
+    /// <summary>Registers the Guid serializer a service host registers, before any class map looks one up.</summary>
+    static AbacContainersFixture()
+        => BsonSerializer.TryRegisterSerializer(new GuidSerializer(GuidRepresentation.Standard));
 
     /// <summary><c>true</c> when both containers are running.</summary>
     public bool Available { get; private set; }

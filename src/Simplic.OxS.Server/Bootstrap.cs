@@ -88,7 +88,7 @@ namespace Simplic.OxS.Server
                 services.AddAbacRuntime(Configuration);
 
             // Add RabbitMq context and bind configuration
-            services.AddRabbitMQ(Configuration, ConfigureEndpointConventions, UseAbac ? AbacRuntimeExtension.AddAbacConsumers : null);
+            services.AddRabbitMQ(Configuration, ConfigureEndpointConventions, UseAbac ? c => AbacRuntimeExtension.AddAbacConsumers(c, ServiceName, ApiVersion) : null);
 
             // Add Grpc Server
             services.AddGrpcServer(ConfigureGrpc);

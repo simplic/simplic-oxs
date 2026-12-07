@@ -103,15 +103,36 @@ public static class AbacRuntimeExtension
     }
 
     /// <summary>
-    /// Registers the framework ABAC consumers with MassTransit: the <see cref="AbacPolicySetActivatedConsumer"/>,
-    /// unless the entry assembly already declares a subclass of it (legacy activation, see its documentation) —
-    /// registering both would sync every policy change twice. Used by <c>Bootstrap</c> when <c>UseAbac</c> is set.
+    /// Registers the framework ABAC consumers with MassTransit: the <see cref="AbacPolicySetActivatedConsumer"/> on a
+    /// service-specific endpoint (<see cref="PolicySetActivatedEndpointName"/>), unless the entry assembly already
+    /// declares a subclass of it (legacy activation, see its documentation) — registering both would sync every
+    /// policy change twice. Used by <c>Bootstrap</c> when <c>UseAbac</c> is set.
+    /// <para>
+    /// The endpoint must be service-specific: with MassTransit's default name every service would share one queue,
+    /// and each policy change would reach only one of them.
+    /// </para>
     /// </summary>
-    public static void AddAbacConsumers(IBusRegistrationConfigurator configurator)
+    /// <param name="configurator">The bus registration</param>
+    /// <param name="serviceName">The service name (<c>Bootstrap.ServiceName</c>)</param>
+    /// <param name="apiVersion">The api version (<c>Bootstrap.ApiVersion</c>)</param>
+    public static void AddAbacConsumers(IBusRegistrationConfigurator configurator, string serviceName, string apiVersion)
     {
-        if (!HasEntryAssemblySubclass(typeof(AbacPolicySetActivatedConsumer)))
-            configurator.AddConsumer<AbacPolicySetActivatedConsumer>();
+        if (HasEntryAssemblySubclass(typeof(AbacPolicySetActivatedConsumer)))
+            return;
+
+        var endpointName = PolicySetActivatedEndpointName(serviceName, apiVersion);
+        configurator.AddConsumer<AbacPolicySetActivatedConsumer>().Endpoint(e => e.Name = endpointName);
     }
+
+    /// <summary>
+    /// The queue of the <see cref="AbacPolicySetActivatedConsumer"/> of one service, e.g.
+    /// <c>simplic.oxs.logistics-v2.abac-policy-set-activated</c> — the name logistics-v2 already uses.
+    /// </summary>
+    /// <param name="serviceName">The service name</param>
+    /// <param name="apiVersion">The api version</param>
+    /// <returns>The endpoint name</returns>
+    public static string PolicySetActivatedEndpointName(string serviceName, string apiVersion)
+        => $"simplic.oxs.{serviceName.Trim().ToLowerInvariant()}-{apiVersion.Trim().ToLowerInvariant()}.abac-policy-set-activated";
 
     /// <summary>Whether the entry assembly declares a non-abstract subclass of <paramref name="baseType"/>.</summary>
     internal static bool HasEntryAssemblySubclass(Type baseType)

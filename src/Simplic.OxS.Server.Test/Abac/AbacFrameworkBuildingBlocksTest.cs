@@ -198,8 +198,14 @@ public class AbacFrameworkBuildingBlocksTest
     {
         var services = new ServiceCollection();
 
-        services.AddMassTransit(AbacRuntimeExtension.AddAbacConsumers);
+        services.AddMassTransit(c => AbacRuntimeExtension.AddAbacConsumers(c, "Contact", "v1"));
 
         services.Should().Contain(d => d.ServiceType == typeof(AbacPolicySetActivatedConsumer));
     }
+
+    [Theory]
+    [InlineData("Logistics", "v2", "simplic.oxs.logistics-v2.abac-policy-set-activated")]
+    [InlineData("Contact", "v1", "simplic.oxs.contact-v1.abac-policy-set-activated")]
+    public void PolicySetActivatedEndpointName_IsServiceSpecific(string serviceName, string apiVersion, string expected)
+        => AbacRuntimeExtension.PolicySetActivatedEndpointName(serviceName, apiVersion).Should().Be(expected);
 }

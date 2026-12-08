@@ -199,6 +199,7 @@ namespace Simplic.OxS.Server.OxSchema
                     MaxFlattenDepth = limits.Limits.MaxFlattenDepth,
                     MaxReportPageSize = limits.Limits.MaxReportPageSize,
                 },
+                DynamicEntities = options.DynamicEntityNamespace is { } dynamic ? new OxSchemaDynamicEntities { Namespace = dynamic } : null,
                 Diagnostics = published.Count > 0 ? published : null,
                 Types = types,
             };

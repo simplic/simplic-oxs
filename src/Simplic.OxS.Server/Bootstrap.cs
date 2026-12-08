@@ -239,6 +239,24 @@ namespace Simplic.OxS.Server
             // context, filled from the bearer token or, on an internal call, from the headers.
             services.AddOxQLScope<OxQLScopeProvider>();
 
+            // ── Dynamic entities ────────────────────────────────────────────────────
+            // A service whose users define entities at run time names their source in
+            // ConfigureDynamicEntities. The engine then composes its model per organisation
+            // (contract 2), /schema says that the service has dynamic entities and
+            // /schema/entities answers an organisation's; a service that names no source
+            // has neither the member nor the route.
+            var dynamicEntities = DynamicEntities();
+
+            if (dynamicEntities != null)
+            {
+                dynamicEntities.Register(services);
+
+                services.AddTransient<IStartupFilter>(provider => new DynamicEntitiesStartLog(
+                    dynamicEntities.Namespace,
+                    dynamicEntities.Source!,
+                    provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()));
+            }
+
             // ── Remote resolve ──────────────────────────────────────────────────────
             // Resolves and semi-joins into an entity another service owns go to that owner's
             // internal batch route (InternalHosts / InternalApiVersions), one message per call,
@@ -267,6 +285,9 @@ namespace Simplic.OxS.Server
             {
                 o.Filters.Add<RequestContextActionFilter>();
                 o.Filters.Add<ValidationActionFilter>();
+
+                if (dynamicEntities == null)
+                    o.Conventions.Add(new Controller.WithoutDynamicEntitiesRoute());
             });
 
             AddPackageControllers(mvc);
@@ -536,6 +557,45 @@ namespace Simplic.OxS.Server
         protected virtual void ConfigureOxSchema(OxSchemaOptionsBuilder schema) { }
 
         /// <summary>
+        /// Declares that the service has dynamic entities: entities its users define at run
+        /// time, per organisation, that OxQL reads like the ones the service declares in code.
+        /// A service that has them names their source here
+        /// (<see cref="DynamicEntityOptionsBuilder.UseSource{TSource}"/>) and, where its name is
+        /// not the first segment of their ids, the namespace. What follows from it, the format
+        /// of a dynamic entity and its rules are described in OX_SCHEMA.md.
+        /// </summary>
+        protected virtual void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) { }
+
+        /// <summary>
+        /// What <see cref="ConfigureDynamicEntities"/> declares, asked once per startup: null for
+        /// a service that names no source. The one answer for the registration of a host and
+        /// for the schema document, a host's and <see cref="OxSchemaCheck"/>'s.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The service names a source and its namespace is not the first segment of an entity id.</exception>
+        internal DynamicEntityOptionsBuilder? DynamicEntities()
+        {
+            if (dynamicEntitiesAsked)
+                return dynamicEntities;
+
+            var declared = new DynamicEntityOptionsBuilder(ServiceName.ToLowerInvariant());
+
+            ConfigureDynamicEntities(declared);
+
+            if (declared.Source != null && !global::OxQL.Model.Dynamic.DynamicEntityComposer.IsNamespace(declared.Namespace))
+                throw new InvalidOperationException(
+                    $"'{declared.Namespace}' cannot be the namespace of the dynamic entities of {GetType().Name}: the first segment of an entity id is a lower-case letter "
+                    + $"followed by lower-case letters, digits and '_'. Set {nameof(DynamicEntityOptionsBuilder)}.{nameof(DynamicEntityOptionsBuilder.Namespace)} in {nameof(ConfigureDynamicEntities)}.");
+
+            dynamicEntities = declared.Source != null ? declared : null;
+            dynamicEntitiesAsked = true;
+
+            return dynamicEntities;
+        }
+
+        private DynamicEntityOptionsBuilder? dynamicEntities;
+        private bool dynamicEntitiesAsked;
+
+        /// <summary>
         /// Calls <see cref="RegisterBsonClassMaps"/> unless this process already called it for
         /// this startup type. A hook that threw is not run a second time over registrations it
         /// already made: every later call for the type throws what it threw.
@@ -640,6 +700,9 @@ namespace Simplic.OxS.Server
             // Whoever requires authorization for the document is heard: the configuration, or a
             // registration of the service that came before the host's. ConfigureOxSchema decides last.
             schema.RequireAuthorization |= Configuration.GetValue<bool>("OxSchema:RequireAuthorization");
+
+            // Before ConfigureOxSchema, which decides last here as everywhere.
+            schema.DynamicEntityNamespace = DynamicEntities()?.Namespace;
 
             SerializerRegistrationOrder.Explain(nameof(ConfigureOxSchema), () => ConfigureOxSchema(schema));
         }

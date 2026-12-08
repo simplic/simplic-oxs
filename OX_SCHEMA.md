@@ -6,6 +6,10 @@ service's query engine accepts, every type reachable from them, their keys, rela
 REST operations, and the limits a query has to respect. It is built once at startup from the
 service's own code, held in memory, and served with a content-derived revision and entity tag.
 
+A service whose users define entities at run time publishes those per organisation under
+`GET /schema/entities` (sections 1.16 and 2.5); the document itself is the same for every
+organisation.
+
 This file is the contract of that document (**format version 1.1**), followed by what a service
 declares, how the document is built and how the build fails, how a host is configured
 (section 4), and what a service gets and has to do when it upgrades to this package version
@@ -31,6 +35,7 @@ the tests in `src/Simplic.OxS.Server.Test/OxSchema/` and `src/Simplic.OxS.Server
     "maxOffset": 5000, "maxResolveStages": 8, "maxBatchQueries": 10, "maxLookupLimit": 100,
     "maxContinuedStages": 8, "maxFlattenDepth": 5, "maxReportPageSize": 5000
   },
+  "dynamicEntities": { "namespace": "vehicle" },   // absent unless the service has dynamic entities
   "diagnostics": [ … ],                 // absent unless the build was degraded
   "types": { "<type id>": { … } }       // one flat pool: entities and structural types
 }
@@ -43,6 +48,7 @@ the tests in `src/Simplic.OxS.Server.Test/OxSchema/` and `src/Simplic.OxS.Server
 | `api` | The two segments of the service's API base path, verbatim, the `v` included. The environment is not part of it; the origin is the caller's own. |
 | `revision` | `sha256:` plus the digest of this document's canonical form with the `revision` member absent. Stable across restarts; identical for identical content. |
 | `limits` | What a client can check a request against before sending it. Every value is the one the query engine enforces. The engine holds more limits than these - resolve chunking, the semi-join cap, the count cap - which a caller cannot act on in advance; `GET /oxql/health` publishes the whole set for diagnosis. Format 1.1 appends three: `maxContinuedStages` (how many stages a keyed fetch may continue at the service that owns its target), `maxFlattenDepth` (how many levels an unwind's `flatten` descends below the unwound element) and `maxReportPageSize` (the page size of a strict report request, one that names neither a cursor nor an offset; such a request may ask for the larger of this and `maxPageSize`). |
+| `dynamicEntities` | Present on a service that has dynamic entities, entities its users define at run time per organisation (section 1.16). `namespace` is the first segment of their ids. They are not in `types`: `GET /schema/entities` answers the calling organisation's. Absent on every other service, whose document and revision are therefore what they were before the member existed. |
 | `diagnostics` | What the build could not describe. Absent on a clean build. |
 | `types` | The type pool, keyed by type id, sorted ordinally. |
 
@@ -534,6 +540,12 @@ reference on such a member at all. Consumers:
 | a service's generated OxQL module | Regenerated against 1.1, it may type former `unknown` members as objects and former subclass members as optional. The frontend's generator check and type check catch every call site this touches when the module is regenerated. |
 | the revision | Every service's revision changes with the upgrade, since `schemaVersion` and the new limits are inside it; clients that cached the document by entity tag fetch it once again. Descriptions are inside the revision too, so editing a doc comment changes it. The limits are the engine's values, so an engine that changes a default changes the revision of every service that takes it, without a change to any model: with OxQL 2.1, `maxGroupFields` 20 → 40 (and against the published 2.0 engine `maxResolveStages` 2 → 8); a host that configures the limit publishes its own value. The engine's README lists them under *Upgrading to 2.1*. |
 
+`dynamicEntities` joined format 1.1 without a version bump. Only a service that has dynamic
+entities writes the member, so the document and the revision of every other service are byte for
+byte what they were, and a reader that does not know the member ignores it, as the rule above
+asks of it. A bump would have changed the revision of every service for a member almost none of
+them carries.
+
 Out of scope in this version: writes — the document describes read shapes only.
 
 Addon keys are per organisation, so they are not in the document, but they are no longer
@@ -544,6 +556,109 @@ groups and aggregates a defined key by its value converted to the defined kind, 
 value is stored plain or wrapped. A key defined as `date` is published with kind `dateTime`
 (the definition API still answers `date`) and takes timestamps: a bare `YYYY-MM-DD` operand on
 it is refused.
+
+Dynamic entities are per organisation as well and are not in the document either; section 1.16
+describes where they are.
+
+### 1.16 Dynamic entities
+
+A service may have entities it does not declare in code: ones its users define at run time, per
+organisation (a data structure someone designs, the result a job writes). A contract 2 query
+reads such an entity like any other: `match`, `sort`, cursor paging, `project`, counts, `group`,
+`unwind`, `values`, explain and batch behave as on an entity of the document, and the rows are
+scoped to the caller's organisation the same way. Contract 1 does not see a dynamic entity
+(`UNKNOWN_ENTITY`).
+
+Dynamic entities differ per organisation, so they are not in the document, whose `types` and
+`revision` stay the same for every organisation. The document says only that the service has
+them (`dynamicEntities.namespace`, section 1.1). The calling organisation's are answered by a
+route of their own:
+
+```
+GET /schema/entities        authenticated; 403 for a caller without an organisation
+```
+
+```jsonc
+{
+  "schemaVersion": "1.1",
+  "revision": "sha256:…",                      // the digest of the value of "types" as it is served
+  "types": {
+    "analytics.kpi_daily": {                    // <namespace>.<entity>
+      "displayName": "Daily KPI",
+      "entity": true, "aliases": [], "key": ["id"], "queryable": true,
+      "notFilterable": [], "notSortable": [], "items": [],
+      "properties": [
+        { "name": "id", "kind": "guid", "nullable": false },
+        { "name": "organizationId", "kind": "guid", "nullable": false },
+        { "name": "trips", "storageName": "trip_count", "kind": "long", "nullable": true },
+        { "name": "route", "storageName": "route", "kind": "object", "type": "#/types/t_kpiRoute", "nullable": true },
+        { "name": "tags", "storageName": "tags", "kind": "array", "of": { "kind": "string" }, "nullable": true }
+      ]
+    },
+    "t_kpiRoute": { "properties": [ { "name": "from", "storageName": "origin", "kind": "string", "nullable": true } ] }
+  }
+}
+```
+
+- **The route exists only on a service that has dynamic entities.** Every other service answers
+  404 and does not list it in its OpenAPI document. A client asks where the document carries
+  `dynamicEntities`.
+- **`types`** holds pool entries in the format of sections 1.5 and 1.6: the entities the query
+  engine accepted of what the organisation defined, and the structural types they hold. It is
+  the engine's own text of the accepted set, in the canonical form of section 1.2: ids sorted
+  ordinally, members in the format's order, what follows from the members written out (`key`,
+  `queryable`, the empty lists), `storageName` where section 1.6 writes one, `nullable` on every
+  member. An organisation that defines no entity gets `"types":{}`. Where the rows are stored is
+  no part of the answer.
+- **`revision`** is `sha256:` plus the digest of the value of `types`, byte for byte as served:
+  the body is `{"schemaVersion":"…","revision":"…","types":` followed by that value and `}`.
+  The same accepted set has the same revision on every instance and after every restart.
+- **Explain names the same value.** An explain answer of an organisation that has dynamic
+  entities carries `revision.entities.<namespace>` beside the document's revision, and the type
+  reference of a dynamic entity carries `entitiesRevision` where a static one carries
+  `schemaRevision`. A client that holds another revision reads the route again. For an
+  organisation without dynamic entities explain carries no `revision.entities`.
+- **Transport** is that of section 1.3: an `ETag` (the digest of the body),
+  `Cache-Control: private, must-revalidate`, 304 on a matching `If-None-Match`, and the content
+  coding the caller accepts, coded per answer.
+- **How current the answer is.** The route answers the very composition the organisation's
+  queries are bound against. The engine asks the service for the organisation's cache key on
+  every contract 2 request and on every read of this route, and reads the set again when the key
+  is another one. There is no lifetime to wait for: the request after a change sees it, on every
+  instance.
+
+**The subset.** A dynamic entity is described in a subset of the pool format, and the subset is
+closed: a member of the format that is not named here leaves the entry out (section 3.3).
+
+| | rule |
+|---|---|
+| ids | An entity id is `<namespace>.<entity>`, every segment `[a-z][a-z0-9_]*`, and is no id, retired id or pool id of the service's own model. A structural type is `t_<name>` and is not in the service's pool. An entity holds structural types of its own set only, and no type holds itself. |
+| entity entry | `"entity": true`, `properties`, optionally `displayName` and `description`. What follows from the members (`aliases`, `key`, `queryable`, `notFilterable`, `notSortable`, `items`) it may state as it follows. |
+| structural entry | `properties`, optionally `description`. |
+| property | `name` (`[a-z][a-zA-Z0-9_]*`, once per entry), `storageName` (once per entry, without `.`, `$`, `*` and `#`), `kind` and `nullable` are required when a set is handed to the engine; `displayName`, `description`, `constraints` (`maxLength` on a string, `min`, `max`, `pattern`) and `deprecated` (`since`, `replacedBy`, `note`) are optional. |
+| kinds | `string`, `long`, `decimal`, `bool`, `dateTime`, `guid`, `object` (with `type`), `array` (with `of`: any of the others, no array of arrays) and `unknown`. A value is stored as the engine reads a member of that kind: a string, an Int64, a Decimal128, a boolean, a BSON date, a binary guid of subtype 4. An `unknown` member can be projected and takes `exists`, nothing else. |
+| key and scope | The key is the member `id`: a guid, never null, stored as `_id`. The rows are scoped by the member `organizationId`: a guid, never null, under any storage name. An entity without either is left out: the engine never reads a collection it cannot scope. |
+| storage | A collection name is not empty, holds no `$` or NUL and does not start with `system.`. Two organisations may share a collection; the scope keeps their rows apart. |
+| limits | `OxQL:Dynamic:MaxEntities` entities per organisation (the ones past it, in the order of their ids, are left out) and `OxQL:Dynamic:MaxPaths` paths per entity (section 4.3). |
+
+**Not in this version:** references, so no `lookup` and no `resolve` reaches or leaves a dynamic
+entity (`LOOKUP_NOT_DECLARED`, `RESOLVE_NOT_DECLARED`); aliases and retired ids; addon
+definitions; item collections; enums, dictionaries and variants; the kinds `int`, `double`,
+`date`, `timeSpan` and `binary`; REST operations.
+
+**Who may read a dynamic entity.** The route lists every dynamic entity of the organisation to
+every user of it, as the document lists every entity of the service. Reading rows follows the
+service's access control like every other entity:
+
+- Without ABAC every user of the organisation reads every dynamic entity of the organisation.
+- With ABAC the engine asks for the action `oxs:<entity id>:read` (`oxs:analytics.kpi_daily:read`).
+  An organisation without a policy is not restricted. An organisation with a policy reads a
+  dynamic entity only where an allow rule matches that action; without one the query is answered
+  403 (`ACCESS_DENIED`). The ids are made at run time, so a rule names them by prefix:
+  `oxs:analytics.*` allows every dynamic entity of the namespace, and the service's own entities
+  under the same prefix with them. The policy compiler compiles a rule only for an action its
+  catalog knows, exactly or by a wildcard entry, so a service with dynamic entities needs such an
+  entry for its namespace there.
 
 ---
 
@@ -569,6 +684,7 @@ nothing else is declared.
 | variants of a polymorphic type | register each subclass's class map in `RegisterBsonClassMaps()`, or list it in `[BsonKnownTypes]` (section 5.2) |
 | a retired id, after renaming an entity's id | override `ConfigureOxSchema` in `Startup` (section 2.1) |
 | a key on an embedded item type | implement `IItemId` |
+| entities the users define at run time | name their source in `ConfigureDynamicEntities` (section 2.5) |
 
 `[OxQLReferenceWhen(path, equals, params targets)]` declares one case. `path` is the wire name of a
 stored string or enum sibling of the member, or `OxQLReferenceWhenAttribute.Variant`
@@ -719,6 +835,76 @@ service `vehicle`; a reference that names it is sent to `InternalHosts:vehicle`,
    `OxSchemaCheck` lists the references with their owning service for a unit test (section 3.5).
 4. **Owner and caller both run this package.** Only it has the internal routes; a reference into
    an owner without them is answered as an unreachable owner.
+
+### 2.5 Dynamic entities
+
+A service whose users define entities at run time (section 1.16) names the source that reads
+them, in `Startup`:
+
+```csharp
+protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
+{
+    entities.UseSource<DataStructureEntitySource>();
+
+    // Only where the service name in lower case is not the first segment of the ids:
+    // entities.Namespace = "analytics";
+}
+```
+
+That is the whole registration. The package registers the source per request, hands the namespace
+to the query engine, writes `dynamicEntities` into the document, maps `GET /schema/entities` and
+logs one line at start (`OxQL dynamic entities: namespace …`). A service that names no source has
+none of it. A service that names a source under a namespace that is no id segment
+(`[a-z][a-z0-9_]*`) does not start, in any environment.
+
+The source implements `IDynamicEntitySource` (`OxQL.Model.Dynamic`):
+
+| member | when it is called | what it answers |
+|---|---|---|
+| `CacheKeyAsync(organisation, ct)` | on every contract 2 request of an organisation, and on every `GET /schema/entities` | A text that changes whenever the organisation's set does (a version, or the time of the last change and a count, kept beside the definitions), or `null` when the organisation defines nothing. It is asked every time, so it has to be cheap: one indexed read at most. |
+| `ReadAsync(organisation, ct)` | when the key is not the one the engine last composed for that organisation on this instance | The organisation's set: the pool entries and, per entity id, the collection its rows are in. |
+
+The engine keeps one composition per organisation for as long as the key stays
+(`OxQL:Dynamic:CachedOrganisations` organisations, the ones used last), and requests that arrive
+together read a set once. An exception of the source is answered 500 and nothing of it is kept.
+
+`DynamicEntitySetBuilder` (`Simplic.OxS.Server.OxSchema`) writes a set from the records of the
+document. It writes every member with its storage name and with whether it can be null, and
+gives every entity its key and its scope:
+
+```csharp
+public async ValueTask<DynamicEntitySet> ReadAsync(Guid organisation, CancellationToken ct)
+{
+    var set = new DynamicEntitySetBuilder("analytics");
+
+    foreach (var structure in await structures.ForOrganisationAsync(organisation, ct))
+    {
+        // id (guid, stored as _id) and organizationId (guid, stored as OrganizationId) are added here.
+        var entity = set.Entity(structure.EntityKey, structure.Collection, displayName: structure.Name);
+
+        foreach (var field in structure.Fields)
+            entity.Member(field.Key, KindOf(field), storageName: field.StoredAs, nullable: true, displayName: field.Label);
+    }
+
+    return set.Build();
+}
+```
+
+`Object` and `Array` add a member of a structural type (`set.Type("route")`) or a list. Every
+member takes `deprecated: new OxSchemaDeprecation { ReplacedBy = …, Note = … }` for a field that
+stays declared and is no longer to be used. The
+builder writes and does not judge: what the engine does not accept of a set it leaves out when it
+composes it, with a finding in the log (section 3.3), and the rest of the set answers.
+
+**Refuse at the save, not at the query.** A service calls `DynamicEntityComposer.Compose(model,
+set, options)` (`OxQL.Model.Dynamic`) with the model of its registry (`OxSchemaRegistry.Model`)
+when a definition is saved, and refuses the save on a finding: the user then reads why, where the
+log of a later query would be the only place that says it.
+
+**What a service keeps stable.** An entity id and a member name are stored in whatever was
+configured against them (a grid, a report), so neither is renamed or reused once it was published;
+a member is added or retired (`deprecated`), never removed while something still reads it. A
+storage name or a collection may change with the data: neither is part of the revision.
 
 ---
 
@@ -888,6 +1074,28 @@ Each line speaks of one where there is one (`1 stored subtype has …`, `1 entit
 summary line names the entities beside the pool: `Ox schema built: service=… api=…
 entities=N types=M revision=… bytes=… findings=…`, `types` counting every pool entry, the
 entities among them.
+
+**Dynamic entities.** The codes below are no findings of a start. The engine reports them when it
+composes the dynamic entities of one organisation (section 1.16): the entry is left out, the rest
+of the set answers, and the instance logs the composition once under
+`OxQL.AspNetCore.Dynamic.DynamicEntityModels`, a warning with the organisation, how many entities
+were accepted and how many findings there are, then one line per finding (the first twenty). None
+refuses a start and none is published; a service that composes when a definition is saved
+(section 2.5) gets them there.
+
+| code | what it marks |
+|---|---|
+| `dynamic-set-unreadable` | The set is not an object of entries; none of it is described. |
+| `dynamic-id-invalid` | An id is neither an entity id under the service's namespace nor `t_<name>`, or the entry's `entity` marker does not fit its id. |
+| `dynamic-id-taken` | An id is one of the service's own model (an entity, a retired id, a pool type), or the set names it twice. |
+| `dynamic-limit-exceeded` | More entities than `OxQL:Dynamic:MaxEntities`, or an entity with more paths than `OxQL:Dynamic:MaxPaths`. |
+| `dynamic-entity-storage-missing` | No collection for the entity, or a name MongoDB does not take. |
+| `dynamic-entity-key-invalid` | The key is not `id`, a guid that is never null, stored as `_id`. |
+| `dynamic-entity-scope-invalid` | No `organizationId` that is a guid and never null. |
+| `dynamic-member-invalid` | A member is not described as the subset asks (name, storage name, `nullable`, a constraint). |
+| `dynamic-kind-unsupported` | A member has a kind a dynamic entity cannot have, or none. |
+| `dynamic-feature-unsupported` | An entry uses a part of the format that is not in the subset, or states something other than what follows from its members. |
+| `dynamic-type-unresolved` | An entry points at a type that is no structural type of the same set, was itself left out, or holds itself. |
 
 **A service without entities** returns an empty list from `GetOxQLTypeAssemblies()`. Its
 document has no types and no diagnostic, nothing is reported, and the start says so in one
@@ -1336,6 +1544,8 @@ include the page sizes this package used to set in code (`MaxPageSize` 500, `Def
 | `OxQL:Compat:Legacy:MaxTimeMs` | The time a contract 1 request may take in the database; `OxQL:Execution:MaxTimeMs` does not apply to it. | 600000 |
 | `OxQL:Explain:Enabled` | Whether `POST /OxQL/explain` and `POST internal/oxql/explain` answer, and whether the OxQL Studio console offers explain; 404 otherwise. Explain binds and compiles a request and never executes it. | `true` |
 | `OxQL:Cursor:SigningKey` | The secret paging cursors are signed with. | `Auth:Token` |
+| `OxQL:Dynamic:MaxEntities`, `OxQL:Dynamic:MaxPaths` | On a service with dynamic entities (section 1.16): how many entities the engine accepts of one organisation's set, and how many paths of one entity. What is past either is left out with `dynamic-limit-exceeded`. | 200, 1000 |
+| `OxQL:Dynamic:CachedOrganisations` | How many organisations' compositions an instance keeps, the ones used last. An organisation past it is composed again with its next request. | 256 |
 | `OxQL:Startup:StrictRemoteReferences` | Whether a declared reference into a service this host is not configured for (no `InternalHosts` entry, or one that is no host, section 4.2) stops the start. Not set: it does in `Development`, `Local` and under continuous integration, and nowhere else. `true`: in every environment. `false`: in none; the start then logs the error lines and goes on, and each such reference resolves to nothing. The message of the refusal names this key. | not set |
 | `OxQL:Remote:ConnectTimeoutMs` | Read by this package, not by the engine: how long a call to another service waits for the owner to accept a connection, in milliseconds (section 4.2). Zero or less: no connect timeout of the client's own, so a call waits for a connection as long as its budget lasts. Read once, at start; a value that is no whole number stops the start. | 2000 |
 
@@ -1402,6 +1612,10 @@ Nothing below needs a line of code in the service.
 
 - `GET /schema` and `GET /schema/addons` (sections 1 and 4.1), both described in the service's
   OpenAPI document (section 5.3).
+- Nothing of dynamic entities (sections 1.16 and 2.5) unless the service names a source for them:
+  its schema document, its revision and its routes are the ones it had. The one trace is in its
+  OpenAPI document, where the model of the schema document has the member `dynamicEntities`
+  (section 5.3).
 - `GET /ModelDefinition` served from memory. The document is generated by the same generator from
   the same controller list; it is built once at startup, nothing writes
   `ModelDefinition/ModelDefinition.json` any more, and the route answers `GET` only. A
@@ -1665,6 +1879,7 @@ security requirement; a test of the package compares it).
 | `GET /OxQL/health` | `shallow` as a query parameter and `X-OxQL-Contract`; 200 `OxQLHealthAnswer` with an example. No security requirement (`security: [{}]`) and no other status. |
 | `GET /schema` | Summary and description with the address of this file. `If-None-Match` as an optional header parameter; 200 with the `OxSchemaDocument` model, the `ETag` header and an example; 304 without a body. No security requirement (`security: [{}]`) and no 401 or 403, unless the host sets `OxSchema:RequireAuthorization`: then the route needs what every route needs and lists both statuses. |
 | `GET /schema/addons` | The same headers; 200 with an object of property descriptor lists keyed by entity id and an example; 304; 401, 403 and 404 (a host without a database, section 4.4) as `application/problem+json`. |
+| `GET /schema/entities` | Only in the document of a service that has dynamic entities (section 2.5). The same headers; 200 with the `OxSchemaEntitySet` model, the `ETag` header and an example; 304; 401 and 403 as `application/problem+json`. |
 | `GET /AddonDefinition/{entity}` | Summary and a description that says what an addon definition is and names the address of this file, as on every `/AddonDefinition` operation. `entity` as a described path parameter; 200 with a list of `AddonDefinitionResponse` and an example; 401 and 404 as `application/problem+json`. |
 | `GET /AddonDefinition/by-id/{id}` | `id` as a described path parameter; 200 `AddonDefinitionResponse` with an example; 401 and 404 as `application/problem+json`. |
 | `POST /AddonDefinition` | The body `CreateAddonDefinitionRequest` as `application/json`, described, with an example; 201 `AddonDefinitionResponse` with an example; 400 and 409 with the reason as a sentence (a string, `text/plain` or `application/json`, whichever the caller accepts), 400 also as `application/problem+json` for a body the host cannot read; 401 and 403 as `application/problem+json`. |

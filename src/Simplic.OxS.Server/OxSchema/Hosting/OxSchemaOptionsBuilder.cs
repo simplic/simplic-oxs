@@ -43,6 +43,9 @@ namespace Simplic.OxS.Server.OxSchema
         /// <inheritdoc cref="OxSchemaBuildOptions.RequireAuthorization"/>
         public bool RequireAuthorization { get; set; }
 
+        /// <inheritdoc cref="OxSchemaBuildOptions.DynamicEntityNamespace"/>
+        public string? DynamicEntityNamespace { get; set; }
+
         /// <summary>
         /// Declares that <paramref name="currentId"/> replaced <paramref name="retiredIds"/>. The
         /// retired ids are published as aliases of the entity, normalised the way every entity id
@@ -146,6 +149,7 @@ namespace Simplic.OxS.Server.OxSchema
                 EnvironmentName = EnvironmentName,
                 ContinuousIntegration = ContinuousIntegration,
                 RequireAuthorization = RequireAuthorization,
+                DynamicEntityNamespace = DynamicEntityNamespace,
                 RetiredEntityIds = new Dictionary<string, IReadOnlyList<string>>(retired, StringComparer.Ordinal),
                 ReferenceDeclarations = Snapshot(references),
             };

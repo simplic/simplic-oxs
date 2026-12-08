@@ -54,6 +54,39 @@ namespace Simplic.OxS.Server.Extensions
             }
             """;
 
+        /// <summary>The answer of <c>GET /schema/entities</c>.</summary>
+        public const string SchemaEntities = """
+            {
+              "schemaVersion": "1.1",
+              "revision": "sha256:9a1c0e7b5d3f2a4c6e8b0d1f3a5c7e9b2d4f6a8c0e1b3d5f7a9c2e4b6d8f0a1c",
+              "types": {
+                "parcel.route_load": {
+                  "displayName": "Load per route",
+                  "entity": true,
+                  "aliases": [],
+                  "key": ["id"],
+                  "queryable": true,
+                  "notFilterable": [],
+                  "notSortable": [],
+                  "items": [],
+                  "properties": [
+                    { "name": "id", "kind": "guid", "nullable": false },
+                    { "name": "organizationId", "kind": "guid", "nullable": false },
+                    { "name": "route", "storageName": "route", "kind": "string", "nullable": true, "displayName": "Route" },
+                    { "name": "parcels", "storageName": "parcel_count", "kind": "long", "nullable": true, "displayName": "Parcels" },
+                    { "name": "heaviest", "storageName": "heaviest", "kind": "object", "type": "#/types/t_heaviest", "nullable": true }
+                  ]
+                },
+                "t_heaviest": {
+                  "properties": [
+                    { "name": "label", "storageName": "label", "kind": "string", "nullable": true },
+                    { "name": "weightKg", "storageName": "weight_kg", "kind": "decimal", "nullable": true }
+                  ]
+                }
+              }
+            }
+            """;
+
         /// <summary>The body of <c>POST /AddonDefinition</c>.</summary>
         public const string CreateAddonDefinition = """
             {

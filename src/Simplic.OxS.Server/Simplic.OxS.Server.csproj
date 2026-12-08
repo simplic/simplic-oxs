@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <Version>4.0.626.1208</Version>
+    <Version>4.0.726.1208</Version>
   </PropertyGroup>
   
   <ItemGroup>

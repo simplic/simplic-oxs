@@ -44,16 +44,13 @@ namespace Simplic.OxS.Server.Hosting.Test
 
         private static async Task<(HttpStatusCode Status, string Body)> SendAsync(string method, string route, bool abac = true, bool internalKey = false)
         {
-            using var host = await BootstrapHost.StartAsync<LockerStartup>(services =>
-            {
-                services.AddDistributedMemoryCache();
-
-                if (!abac)
-                    return;
-
-                services.AddAbacRuntime(new ConfigurationBuilder().Build());
-                services.Replace(ServiceDescriptor.Scoped<IAbacEvaluator, Rules>());
-            });
+            using var host = abac
+                ? await BootstrapHost.StartAsync<AbacLockerStartup>(services =>
+                {
+                    services.AddDistributedMemoryCache();
+                    services.Replace(ServiceDescriptor.Scoped<IAbacEvaluator, Rules>());
+                })
+                : await BootstrapHost.StartAsync<LockerStartup>(services => services.AddDistributedMemoryCache());
 
             using var client = host.GetTestClient();
             using var message = new HttpRequestMessage(new HttpMethod(method), "/locker-api/v1/" + route);
@@ -176,5 +173,13 @@ namespace Simplic.OxS.Server.Hosting.Test
         protected override Type[] EntityTypes => [];
 
         protected override Type[] Controllers => [typeof(LockerController), typeof(InternalLockerController)];
+    }
+
+    /// <summary>
+    /// The same service with ABAC, registered where services register it: before the bootstrap adds its own MVC filters.
+    /// </summary>
+    public class AbacLockerStartup(IConfiguration configuration, IWebHostEnvironment environment) : LockerStartup(configuration, environment)
+    {
+        protected override void RegisterServices(IServiceCollection services) => services.AddAbacRuntime(new ConfigurationBuilder().Build());
     }
 }

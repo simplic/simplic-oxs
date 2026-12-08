@@ -14,8 +14,11 @@ namespace Simplic.OxS.Server.Abac;
 /// (<see cref="AbacWriteScope"/>). Requests with a checked internal key are exempt, like for reads
 /// (<see cref="AbacReadFilterProvider.IsSystemPath"/>). Registered globally by <c>AddAbacRuntime</c>.
 /// </summary>
-public sealed class AbacWriteFilter : IAsyncActionFilter, IOrderedFilter
+public sealed class AbacWriteFilter : IAsyncActionFilter
 {
+    /// <summary>Runs last: the request context and the internal key must have been read before.</summary>
+    internal const int FilterOrder = int.MaxValue;
+
     private readonly IAbacReadFilterProvider filterProvider;
 
     /// <summary>Initializes a new instance of <see cref="AbacWriteFilter"/>.</summary>
@@ -23,9 +26,6 @@ public sealed class AbacWriteFilter : IAsyncActionFilter, IOrderedFilter
     {
         this.filterProvider = filterProvider;
     }
-
-    /// <summary>Runs last: the request context and the internal key must have been read before.</summary>
-    public int Order => int.MaxValue;
 
     /// <inheritdoc/>
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)

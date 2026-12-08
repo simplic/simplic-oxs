@@ -103,7 +103,8 @@ public static class AbacRuntimeExtension
                 o.Filters.Add<AbacAccessDeniedExceptionFilter>();
 
             if (!o.Filters.OfType<TypeFilterAttribute>().Any(f => f.ImplementationType == typeof(AbacWriteFilter)))
-                o.Filters.Add<AbacWriteFilter>();
+                // Added by type, a filter takes its order from here, not from its own IOrderedFilter.
+                o.Filters.Add<AbacWriteFilter>(AbacWriteFilter.FilterOrder);
         });
 
         return services;

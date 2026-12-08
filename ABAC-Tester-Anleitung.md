@@ -278,10 +278,11 @@ Es gibt dabei **kein** 403: Gesperrte Datensätze sind einfach „nicht da“.
 
 ## 10. Schreiben (Ändern, Löschen, Anlegen)
 
-ABAC steuert aktuell das **Lesen**. Ändern und Löschen sind mitgeschützt, weil der Server den
-Datensatz vorher liest. **Das Anlegen ist noch nicht geschützt** (bekannte Lücke, siehe Abschnitt 11).
+Anlegen, Ändern und Löschen brauchen das Schreibrecht des Datentyps, z. B. `oxs:logistics.planning_region:write`.
+`oxs:logistics.*` enthält es schon. Zum Ändern und Löschen ist zusätzlich das **Leserecht** nötig, weil der Server
+den Datensatz vorher liest.
 
-Policy-Stand wie nach 9.3:
+**10.A** Policy-Stand wie nach 9.3:
 
 | # | Wer | Aufruf | Erwartet |
 |---|---|---|---|
@@ -290,9 +291,22 @@ Policy-Stand wie nach 9.3:
 | 10.3 | A | `PATCH /logistics-api/v2/PlanningRegion/{REGION_2}` mit `{"hexColor":"#0000ff"}` | **200** |
 | 10.4 | B | `PATCH /logistics-api/v2/PlanningRegion/{REGION_2}` mit `{"hexColor":"#00ff00"}` | **403** |
 | 10.5 | B | `DELETE /logistics-api/v2/PlanningRegion/{REGION_2}` | **403** |
-| 10.6 | B | `POST /logistics-api/v2/PlanningRegion` (Body wie 4.2, Name „AbacTest B“) | ⚠️ **heute 200** (bekannte Lücke, **nicht** als neuen Bug melden). Ziel: 403 |
+| 10.6 | B | `POST /logistics-api/v2/PlanningRegion` (Body wie 4.2, Name „AbacTest B“) | **403**, es wird nichts angelegt |
 
-Danach die Deny-Regel aus 9.3 entfernen (PUT mit dem Body aus 6.1). Die in 10.6 angelegte Region als A löschen.
+**10.B** Nur lesen: Als A `PUT /identity-api/v1/AbacPolicy/{POLICY_ID}` mit **allen Regeln aus 6.1** (ohne die Regel aus 9.3) plus:
+```json
+{ "effect": "deny", "actions": ["oxs:logistics.planning_region:write"],
+  "subjectJson": "{\"roles\":{\"$in\":[\"owner\"]}}" }
+```
+Warte 5 Sekunden und prüfe:
+
+| # | Wer | Aufruf | Erwartet |
+|---|---|---|---|
+| 10.7 | A | `GET /logistics-api/v2/PlanningRegion/get-all` | **200**, beide Test-Regionen |
+| 10.8 | A | `POST /logistics-api/v2/PlanningRegion` (Body wie 4.2, Name „AbacTest A“) | **403** |
+| 10.9 | A | `PATCH /logistics-api/v2/PlanningRegion/{REGION_2}` mit `{"hexColor":"#00ff00"}` | **403** |
+
+Danach die Deny-Regel wieder entfernen (PUT mit dem Body aus 6.1).
 
 ---
 
@@ -300,7 +314,6 @@ Danach die Deny-Regel aus 9.3 entfernen (PUT mit dem Body aus 6.1). Die in 10.6 
 
 | Thema | Verhalten heute |
 |---|---|
-| Anlegen neuer Datensätze | wird von ABAC nicht geprüft (10.6) |
 | `validate` bei bestehender Policy | meldet `DuplicatePolicyId`, zum Ändern direkt `PUT` verwenden |
 | Unbekannte Action-Namen | werden beim Speichern **nicht** abgelehnt (Tippfehler fallen nicht auf!) |
 | Suche über alle Typen (`?q=…` ohne `dataType`) | 403 statt leerer Liste, wenn der Benutzer **keinen** Datentyp lesen darf |
@@ -342,7 +355,9 @@ traceId:        aus der Fehlerantwort, falls vorhanden
 
 ## Anhang A: Logistics-Actions
 
-Jede Action steht für das **Lesen** eines Datentyps. `oxs:logistics.*` umfasst alle.
+Jede Action steht für das **Lesen** eines Datentyps. Für das **Schreiben** endet sie auf `:write` statt `:read`.
+`oxs:logistics.*` umfasst alle. Nur zum Schreiben gibt es `oxs:logistics.billing_line:write` (Abrechnungszeilen in einen
+Vorgang übernehmen).
 
 | Bereich | Actions |
 |---|---|
@@ -355,7 +370,7 @@ Jede Action steht für das **Lesen** eines Datentyps. `oxs:logistics.*` umfasst 
 | Geofencing | `oxs:logistics.geofence:read`, `oxs:logistics.geofence_resource_tracking:read` |
 | Abrechnung & Verträge | `oxs:logistics.billing_line.status:read`, `oxs:logistics.transportation_contract:read`, `oxs:logistics.transportation_contract.status:read`, `oxs:logistics.incoterm:read` |
 
-Kontakte: `oxs:contact.contact:read`.
+Kontakte: `oxs:contact.contact:read` und `:write`.
 
 ## Anhang B: Bausteine für Bedingungen
 

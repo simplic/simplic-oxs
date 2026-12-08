@@ -549,6 +549,27 @@ verfügbar sein. Fehlt eines davon, wird **kein** ABAC-Filter angewendet. Kanäl
 - **Ausgenommen** sind Consumer, deren Ziel ABAC selbst durchsetzt — insbesondere die
   **Such-Indexierung** (Durchsetzung zur Query-Zeit über `security.*`, §18).
 
+### 7.7 Schreibrechte *(2026-12-07)*
+
+- **Eine Action je Datentyp:** `oxs:{service}.{typ}:write` gilt für Anlegen, Ändern und Löschen. Ein eigenes
+  `:delete` gibt es für Fachdaten nicht: Löschen setzt nur `IsDeleted`.
+- **Geprüft wird am Endpunkt:** `[AbacWrite("oxs:contract.order:write")]` am Controller gilt für alle Actions außer
+  `GET`/`HEAD`/`OPTIONS`; an einer Action ersetzt es den Wert des Controllers. `AbacWriteFilter` prüft **vor** der
+  Action. Eine verweigerte Action (403) hat also nichts geändert.
+- **Folgeänderungen an anderen Typen** (Sendung → Tour, Vertrag → Vertragspositionen) brauchen kein eigenes
+  Schreibrecht. Sonst würde ein erlaubter Vorgang mittendrin abbrechen.
+- **Ausnahmen** stehen mit Begründung im Code: `[AbacNoWrite("…")]`, z. B. für eine Suche per `POST` oder den
+  anonymen Bestell-Link. Systempfade (§17.4) sind wie beim Lesen ausgenommen.
+- **Regeln mit Resource-Bedingungen:** Das Repository des Datentyps prüft den gespeicherten **und** den neuen Stand
+  (`AbacWriteScope`), sonst 403. Schreibzugriffe direkt auf die Collection brauchen `ApplyAbacWriteFilter`; es prüft nur
+  den gespeicherten Stand. Hier fällt die Entscheidung erst beim Speichern: Was die Action vorher schon gespeichert
+  hat, bleibt bestehen.
+- **Ändern und Löschen brauchen meist auch `:read`**, weil der Endpunkt den Datensatz vorher lädt. Anlegen braucht nur
+  `:write`.
+- **Pflichttest je Service:** `AbacWriteFilter.FindUnprotectedEndpoints(assembly)` muss leer sein.
+- **Nicht abgedeckt:** Methoden von SignalR-Hubs, gRPC und die Framework-Endpunkte für Addon-Definitionen und
+  Organisationseinstellungen.
+
 ---
 
 ## 8. ABAC DSL – Bedingungssprache
@@ -797,6 +818,8 @@ Komponenten:
   resource   = Ressourcentyp (z.B. "document", "page", "user")
   operation  = CRUD-Operation (read, write, delete, execute)
 ```
+
+Fachdaten nutzen nur `read` und `write`; `write` schließt Löschen ein (§7.7).
 
 ### 11.2 Wildcard-Support (Prototype-Semantik: Prefix-Match)
 
@@ -1208,6 +1231,7 @@ AbacFieldMappingSet (Collection abac.field-mappings, je Org ein Dokument, versio
 | 8 | Subject-Rollen/Teams *(2026-11-05)* | `Roles`/`Teams` nicht aus dem Token, sondern serverseitiger Identity-Lookup (gecacht, `Abac:Subject:Ttl` = 30 s); Grund: Entzug wirkt zeitnah, alter Auth-Endpunkt bleibt unverändert | ✅ bestätigt | §17.4, §10.3 |
 | 9 | Owner-Break-Glass *(2026-11-13)* | Rolle `owner` passiert die Admin-API immer (keine Selbst-Aussperrung durch fehlerhafte Policies); `admin` bleibt ABAC-geprüft | ✅ bestätigt | §10.3 |
 | 10 | Systempfade *(2026-12-03)* | Lesefilter gilt nicht für geprüfte `OxSInternalController`-Endpunkte und Code ohne HTTP-Kontext; Grund: Schreibvorgänge (z. B. Sendung mit Adressen) dürfen nicht an fehlenden Leserechten auf referenzierte Daten scheitern; Leseantworten dürfen nicht über interne Endpunkte angereichert werden | ✅ bestätigt | §17.4, §7.6 |
+| 11 | Schreibrechte *(2026-12-07)* | `:write` je Datentyp für Anlegen, Ändern und Löschen, geprüft am Endpunkt vor der Action; Teil jedes Service-Rollouts | 🟡 Umfang vom Auftraggeber gewünscht, Ausgestaltung vorgeschlagen | §7.7 |
 
 ### Umsetzung — Referenz
 

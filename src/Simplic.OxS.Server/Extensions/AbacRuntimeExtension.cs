@@ -33,6 +33,7 @@ public static class AbacRuntimeExtension
     ///   internal-key requests), <see cref="AbacBusGuard"/>, <see cref="IAbacSignalRFilter"/> → <see cref="AbacSignalRBroadcastFilter"/> (scoped)</item>
     ///   <item><see cref="IEntityAccessPolicy"/> → <see cref="AbacOxQLAccessPolicy"/> (scoped; OxQL queries and their joins, internal OxQL routes included)</item>
     ///   <item><see cref="AbacAccessDeniedExceptionFilter"/> as global MVC filter (→ 403)</item>
+    ///   <item><see cref="AbacWriteFilter"/> as global MVC filter (checks <see cref="AbacWriteAttribute"/>)</item>
     /// </list>
     /// <para>
     /// Preferred: override <c>UseAbac => true</c> in the service's Bootstrap. It calls this method and also registers the
@@ -100,6 +101,9 @@ public static class AbacRuntimeExtension
         {
             if (!o.Filters.OfType<TypeFilterAttribute>().Any(f => f.ImplementationType == typeof(AbacAccessDeniedExceptionFilter)))
                 o.Filters.Add<AbacAccessDeniedExceptionFilter>();
+
+            if (!o.Filters.OfType<TypeFilterAttribute>().Any(f => f.ImplementationType == typeof(AbacWriteFilter)))
+                o.Filters.Add<AbacWriteFilter>();
         });
 
         return services;

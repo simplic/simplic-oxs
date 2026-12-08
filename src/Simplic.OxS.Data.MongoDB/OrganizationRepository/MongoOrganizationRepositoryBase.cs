@@ -70,6 +70,101 @@ namespace Simplic.OxS.Data.MongoDB
         protected Task<BsonDocument?> GetAbacReadMatchAsync(string action, CancellationToken ct = default)
             => AbacPipelineFilter.GetMatchAsync(AbacReadFilterProvider, action, ct);
 
+        /// <summary>
+        /// ABAC write action of this repository's documents. Default: <see cref="AbacReadAction"/> with
+        /// <c>:write</c> instead of <c>:read</c>.
+        /// </summary>
+        protected virtual string? AbacWriteAction
+            => AbacReadAction is { } read && read.EndsWith(":read", StringComparison.OrdinalIgnoreCase) ? $"{read[..^5]}:write" : null;
+
+        /// <summary>The conditions written documents must match in this request, or <c>null</c>.</summary>
+        private BsonDocument? AbacWriteConditions
+            => AbacWriteScope.Current is { } scope && string.Equals(scope.Action, AbacWriteAction, StringComparison.OrdinalIgnoreCase)
+                ? scope.Conditions
+                : null;
+
+        /// <summary>
+        /// ANDs the write conditions of the current request into <paramref name="filter"/>. For writes that go directly
+        /// to the collection (e.g. <c>FindOneAndUpdate</c>); the write methods of this class check them on their own.
+        /// </summary>
+        protected FilterDefinition<TDocument> ApplyAbacWriteFilter(FilterDefinition<TDocument> filter)
+            => AbacWriteConditions is { } conditions
+                ? Builders<TDocument>.Filter.And(filter, new BsonDocumentFilterDefinition<TDocument>(conditions))
+                : filter;
+
+        /// <summary>
+        /// Enforces the write conditions: neither the stored documents matching <paramref name="stored"/> nor the new
+        /// state <paramref name="document"/> may lie outside of them.
+        /// </summary>
+        /// <exception cref="AbacAccessDeniedException">A condition is not met.</exception>
+        private async Task EnsureAbacWriteAsync(TDocument document, FilterDefinition<TDocument>? stored)
+        {
+            if (AbacWriteConditions is not { } conditions)
+                return;
+
+            await Initialize();
+
+            if (stored != null)
+            {
+                var outside = new BsonDocumentFilterDefinition<TDocument>(new BsonDocument("$nor", new BsonArray { conditions }));
+
+                if (await Collection.CountDocumentsAsync(Builders<TDocument>.Filter.And(stored, outside), new CountOptions { Limit = 1 }) > 0)
+                    throw new AbacAccessDeniedException(AbacWriteAction!);
+            }
+
+            // The database evaluates the conditions against the new state. $facet returns one document even for an
+            // empty collection, which is then replaced by the new state.
+            var state = document.ToBsonDocument(Collection.DocumentSerializer);
+            var pipeline = new[]
+            {
+                new BsonDocument("$limit", 1),
+                new BsonDocument("$facet", new BsonDocument("probe", new BsonArray { new BsonDocument("$limit", 1) })),
+                new BsonDocument("$replaceRoot", new BsonDocument("newRoot", new BsonDocument("$literal", state))),
+                new BsonDocument("$match", conditions),
+                new BsonDocument("$project", new BsonDocument("_id", 1)),
+            };
+
+            using var matches = await Collection.AggregateAsync<BsonDocument>(pipeline);
+
+            if (!await matches.AnyAsync())
+                throw new AbacAccessDeniedException(AbacWriteAction!);
+        }
+
+        /// <inheritdoc/>
+        public override async Task CreateAsync(TDocument document)
+        {
+            await EnsureAbacWriteAsync(document, null);
+            await base.CreateAsync(document);
+        }
+
+        /// <inheritdoc/>
+        public override async Task CreateAsync(TDocument document, ITransaction transaction)
+        {
+            await EnsureAbacWriteAsync(document, null);
+            await base.CreateAsync(document, transaction);
+        }
+
+        /// <inheritdoc/>
+        public override async Task UpdateAsync(TDocument document)
+        {
+            await EnsureAbacWriteAsync(document, GetFilterById(document.Id));
+            await base.UpdateAsync(document);
+        }
+
+        /// <inheritdoc/>
+        public override async Task UpdateAsync(TDocument document, ITransaction transaction)
+        {
+            await EnsureAbacWriteAsync(document, GetFilterById(document.Id));
+            await base.UpdateAsync(document, transaction);
+        }
+
+        /// <inheritdoc/>
+        public override async Task UpsertAsync(TFilter filter, TDocument entity)
+        {
+            await EnsureAbacWriteAsync(entity, base.BuildFilterQuery(filter));
+            await base.UpsertAsync(filter, entity);
+        }
+
         public override async Task<TDocument> GetAsync(Guid id)
         {
             return await GetAsync(id, false);

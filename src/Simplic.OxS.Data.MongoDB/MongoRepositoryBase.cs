@@ -67,7 +67,7 @@ namespace Simplic.OxS.Data.MongoDB
         /// </summary>
         /// <param name="filter">Filter instance</param>
         /// <param name="entity">Entity instance</param>
-        public async Task UpsertAsync(TFilter filter, TDocument entity)
+        public virtual async Task UpsertAsync(TFilter filter, TDocument entity)
         {
             await Initialize();
 

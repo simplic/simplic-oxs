@@ -1261,7 +1261,9 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             answer.StatusCode.Should().Be(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync());
 
-            definitions.Keys.Should().Be(1, "a batch is one request");
+            // Once for the batch, which is one request, and once more for the set it then read: the engine keeps a set
+            // only when the key is still the one it read the set for.
+            definitions.Keys.Should().Be(2, "a batch is one request, and the set it read is confirmed by its key");
             definitions.Reads.Should().Be(1);
             engine.Contexts.Should().HaveCount(3);
             engine.Contexts.Select(context => context.Dynamic).Distinct().Should().ContainSingle().Which.Should().NotBeNull();
@@ -1269,7 +1271,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             // And a query is one request.
             using var single = await client.SendAsync(Ask("query", "gauge.rt_reading"));
 
-            definitions.Keys.Should().Be(2);
+            definitions.Keys.Should().Be(3);
             definitions.Reads.Should().Be(1);
         }
 

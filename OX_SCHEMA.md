@@ -642,7 +642,8 @@ GET /schema/entities        authenticated; 403 for a caller without an organisat
 - **How current the answer is.** The route answers the very composition the organisation's
   queries are bound against. The engine asks the service for the organisation's cache key once
   on every contract 2 request and on every read of this route, and reads the set again when the
-  key is another one. There is no lifetime to wait for: the request after a change sees it, on
+  key is another one. After a read it asks for the key once more and keeps the set only when the
+  key is still the one it read the set for. There is no lifetime to wait for: the request after a change sees it, on
   every instance. A batch is one request: its queries all bind against the set as the batch
   found it, whatever changes in between.
 
@@ -961,7 +962,7 @@ The source implements `IDynamicEntitySource` (`OxQL.Model.Dynamic`):
 
 | member | when it is called | what it answers |
 |---|---|---|
-| `CacheKeyAsync(organisation, ct)` | once on every contract 2 request of an organisation (a batch is one request), and on every `GET /schema/entities` | A text that changes whenever the organisation's set does (a version, or the time of the last change and a count, kept beside the definitions), or `null` when the organisation defines nothing. It is asked every time, so it has to be cheap: one indexed read at most. |
+| `CacheKeyAsync(organisation, ct)` | once on every contract 2 request of an organisation (a batch is one request), on every `GET /schema/entities`, and once more after every `ReadAsync` | A text that changes whenever the organisation's set does, and that never names two different sets (equal keys mean equal sets) (a version, or the time of the last change and a count, kept beside the definitions), or `null` when the organisation defines nothing. It is asked every time, so it has to be cheap: one indexed read at most. |
 | `ReadAsync(organisation, ct)` | when the key is not the one the engine last composed for that organisation on this instance | The organisation's set: the pool entries and, per entity id, the collection its rows are in. |
 
 The engine keeps one composition per organisation for as long as the key stays
@@ -1254,7 +1255,7 @@ when a definition is saved (section 2.5) gets them there.
 | `dynamic-id-invalid` | An id is neither an entity id under the service's namespace nor `t_<name>`, the entry's `entity` marker does not fit its id, or the id cannot be read as text (the finding then names the namespace). |
 | `dynamic-entity-prefix-missing` | An entity id is under the service's namespace and its name does not start with the service's prefix, or is the prefix and nothing more (detail: the prefix). It is the entry's only finding: an id without the prefix is judged no further. |
 | `dynamic-id-taken` | An id is one of the service's own model (an entity, a retired id, a pool type), or the set names it twice. With the prefix no entity id of a service that started is one of its own; the code stays for a pool type and for a set that names an id twice. |
-| `dynamic-limit-exceeded` | More accepted entities than `OxQL:Dynamic:MaxEntities` (detail `entities`), or an entity with more paths than `OxQL:Dynamic:MaxPaths` or a path deeper than 32 segments (detail `paths`). |
+| `dynamic-limit-exceeded` | More accepted entities than `OxQL:Dynamic:MaxEntities` (detail `entities`), or an entity with more paths than `OxQL:Dynamic:MaxPaths` or a path deeper than 32 segments (detail `paths`), or an entity that comes after the engine has read 2 × `MaxEntities` × `MaxPaths` paths for one set, the ones of left-out entities included (detail `work`). |
 | `dynamic-entity-storage-missing` | No collection for the entity, or a name MongoDB does not take. |
 | `dynamic-entity-key-invalid` | The key is not `id`, a guid that is never null, stored as `_id`. |
 | `dynamic-entity-scope-invalid` | No `organizationId` that is a guid and never null. |
@@ -2188,11 +2189,11 @@ server project references: there the higher version is taken without a word.
 | `Simplic.OxS.ModelDefinition.Extension` | 3.0.826.1012 |
 | `Simplic.OxS.ServiceDefinition` | 3.0.1426.1012 |
 | `Simplic.OxS.ServiceDefinition.Repository` | 3.0.926.1012 |
-| `OxQL.AspNetCore` | 2.2 |
-| `OxQL.Core` | 2.2 |
-| `OxQL.Mongo` | 2.2 |
-| `OxQL.Model` | 2.2 |
-| `OxQL.Studio` | 2.2 |
+| `OxQL.AspNetCore` | 2.1.626.1209 |
+| `OxQL.Core` | 2.1.826.1209 |
+| `OxQL.Mongo` | 2.1.726.1209 |
+| `OxQL.Model` | 2.1.426.1209 |
+| `OxQL.Studio` | 2.1.126.1012 |
 
 - **Restore names one package per run.** Raise it, restore again, and repeat until the restore
   passes; a service that references two of the rows needs two rounds.

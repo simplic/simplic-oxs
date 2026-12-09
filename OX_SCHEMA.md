@@ -924,8 +924,10 @@ read-only for a service.
 - **The hook is the one place.** A service that registers an `IDynamicEntitySource` or the
   engine's `DynamicEntityModels` itself, or calls the engine's `services.AddOxQLDynamicEntities`,
   does not start, in any environment, whether it also overrides the hook or not; the message
-  names `ConfigureDynamicEntities`. What the document announces, what the route serves, what the
-  start logs and what the engine binds are then always the same registration.
+  names `ConfigureDynamicEntities`. Neither does a service that removes what the host registered
+  for the hook, and a service that keeps the builder and changes it after the hook returned gets
+  an `InvalidOperationException` where it does. What the document announces, what the route
+  serves, what the start logs and what the engine binds are then always the same registration.
 - **The namespace is the one of the service's own entities.** A service that declares entities
   in code (`[OxQLType("analytics.data_structure", …)]`) has its dynamic entities under the first
   segment of their ids, and that is what `Namespace` is without being set. Such a service that

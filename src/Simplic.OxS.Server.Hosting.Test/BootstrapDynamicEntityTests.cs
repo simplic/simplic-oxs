@@ -80,10 +80,10 @@ namespace Simplic.OxS.Server.Hosting.Test
         /// A host with the query engine itself and a database nothing listens at: what the engine
         /// does before it reads a row (it binds, asks the access policy, explains) is the engine's.
         /// </summary>
-        private static async Task<IHost> StartWithTheEngineAsync<TStartup>(GaugeDefinitions definitions, Action<IServiceCollection>? services = null)
+        private static async Task<IHost> StartWithTheEngineAsync<TStartup>(GaugeDefinitions definitions, Action<IServiceCollection>? services = null, CapturedLog? log = null)
             where TStartup : Bootstrap
         {
-            var host = BootstrapHost.Build<TStartup>(null, "Production", collection =>
+            var host = BootstrapHost.Build<TStartup>(log, "Production", collection =>
             {
                 collection.AddScoped<IAddonDefinitionSource>(_ => EmptyAddonDefinitionSource.Instance);
                 collection.AddDistributedMemoryCache();
@@ -608,6 +608,39 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             // Registered after the host's, in the last hook that can: it is what a request would resolve.
             DoesNotStart<LateRegisteredGaugeStartup>("IDynamicEntitySource");
+        }
+
+        [Fact]
+        public void AServiceThatRemovesWhatTheHostRegisteredForTheHook_DoesNotStart()
+        {
+            // The document would announce dynamic entities, and the route would answer 404 for them.
+            static string Told(string startup, string removed) =>
+                $"{startup} removed the registration of {removed} that the host made for ConfigureDynamicEntities (services.RemoveAll, or a removal of its own). "
+                + "On this host what the hook names is what is registered: the schema document announces the service's dynamic entities and the start writes its line from the hook, "
+                + "and without the registration GET /schema/entities and the query engine have none of them. "
+                + "Leave the registration as the host made it; a service without dynamic entities names no source in ConfigureDynamicEntities.";
+
+            FluentActions.Invoking(() => BootstrapHost.Build<RemovedSourceGaugeStartup>()).Should().Throw<InvalidOperationException>()
+                .WithMessage(Told(nameof(RemovedSourceGaugeStartup), "IDynamicEntitySource"));
+            FluentActions.Invoking(() => BootstrapHost.Build<RemovedRegistrationGaugeStartup>(null, "Development")).Should().Throw<InvalidOperationException>()
+                .WithMessage(Told(nameof(RemovedRegistrationGaugeStartup), "IDynamicEntitySource and DynamicEntityModels"));
+
+            // A service that names no source registered nothing the check could miss.
+            using var without = BootstrapHost.Build<SourcelessGaugeStartup>();
+        }
+
+        [Fact]
+        public void AServiceThatChangesWhatTheHookDeclared_AfterTheHostReadIt_DoesNotStart()
+        {
+            // The document, the engine's registration, the check of the retired ids and the line of
+            // the start are made from what the hook declared; a later change would reach only some of them.
+            const string told =
+                "The host has read what ConfigureDynamicEntities declared: the namespace, the prefix and the source of a service's dynamic entities cannot be changed after the hook returned, "
+                + "because the schema document, the registration of the query engine and the line the start writes are made from what it declared then. "
+                + "Say all of it inside ConfigureDynamicEntities.";
+
+            FluentActions.Invoking(() => BootstrapHost.Build<LateNamespaceGaugeStartup>()).Should().Throw<InvalidOperationException>().WithMessage(told);
+            FluentActions.Invoking(() => BootstrapHost.Build<LateSourceGaugeStartup>()).Should().Throw<InvalidOperationException>().WithMessage(told);
         }
 
         [Fact]
@@ -1153,12 +1186,14 @@ namespace Simplic.OxS.Server.Hosting.Test
             var definitions = new GaugeDefinitions().Define(Callers.Organisation, "v1", set.Build()).Define(Other, "v1", set.Build());
             var policy = new GivenPolicy(Callers.Organisation, "oxs:gauge.rt_reading:read");
 
+            var log = new CapturedLog();
+
             using var host = await StartWithTheEngineAsync<GaugeStartup>(definitions, services =>
             {
                 services.AddSingleton<IAbacPolicyReader>(policy);
                 services.AddSingleton<IAbacSubjectFactory>(policy);
                 services.AddAbacRuntime(new ConfigurationBuilder().Build());
-            });
+            }, log);
 
             using var client = host.GetTestClient();
 
@@ -1173,16 +1208,26 @@ namespace Simplic.OxS.Server.Hosting.Test
             denied.StatusCode.Should().Be(HttpStatusCode.Forbidden, refusal);
             refusal.Should().Contain("ACCESS_DENIED").And.Contain("gauge.rt_alarm");
 
-            // oxs:gauge.rt_reading:read is allowed: the engine goes on to the rows, which no database answers here.
+            log.Exceptions.Should().BeEmpty("a refusal is an answer, and the engine asked no database for it");
+
+            // oxs:gauge.rt_reading:read is allowed. A query that does not bind is answered 400 and
+            // one that is denied 403; this one passes both and ends where the engine asks the
+            // database for the rows, which nothing answers in this host: the driver finds no
+            // server, and the engine answers 500 INTERNAL_ERROR.
             using var allowed = await client.SendAsync(Ask("query", "gauge.rt_reading"));
 
-            allowed.StatusCode.Should().NotBe(HttpStatusCode.Forbidden);
-            (await allowed.Content.ReadAsStringAsync()).Should().NotContain("ACCESS_DENIED");
+            var reached = await allowed.Content.ReadAsStringAsync();
 
-            // An organisation without a policy is not restricted.
+            allowed.StatusCode.Should().Be(HttpStatusCode.InternalServerError, reached);
+            JsonNode.Parse(reached)!["errors"]![0]!["code"]!.GetValue<string>().Should().Be("INTERNAL_ERROR");
+            log.Exceptions.Should().ContainSingle().Which.Should().BeOfType<TimeoutException>()
+                .Which.StackTrace.Should().Contain("MongoDB.Driver", "the query was bound and allowed, and failed at the database");
+
+            // An organisation without a policy is not restricted: its query ends at the database as well.
             using var free = await client.SendAsync(Ask("query", "gauge.rt_alarm", Other));
 
-            free.StatusCode.Should().NotBe(HttpStatusCode.Forbidden);
+            free.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+            log.Exceptions.Should().HaveCount(2).And.AllBeOfType<TimeoutException>();
         }
 
         [Fact]

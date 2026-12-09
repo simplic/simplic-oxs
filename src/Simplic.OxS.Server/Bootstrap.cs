@@ -580,7 +580,8 @@ namespace Simplic.OxS.Server
         /// itself, or calls the query engine's <c>AddOxQLDynamicEntities</c>, does not start.
         /// An id of theirs is <c>&lt;namespace&gt;.&lt;prefix&gt;&lt;rest&gt;</c>. The namespace is the one
         /// of the entities the service declares in code (the query engine refuses a host whose
-        /// own entities are all under another); a service that declares none names it where its
+        /// own entities are all under another); a service whose entities are under several
+        /// names the one of them, and a service that declares none names it where its
         /// name is not the first segment of their ids. The prefix is required, and no entity
         /// the service declares in code under that namespace has a name that starts with it:
         /// a service without a prefix, with one that is none, or with such an entity does not
@@ -684,6 +685,9 @@ namespace Simplic.OxS.Server
                         + $"entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<{declared.Source.Name}>(prefix: …).");
             }
 
+            // What was read and checked is what every later reader gets: the builder takes no change from here on.
+            declared.Close();
+
             dynamicEntities = declared.Source != null ? declared : null;
             dynamicEntitiesAsked = true;
 
@@ -728,11 +732,16 @@ namespace Simplic.OxS.Server
         /// engine's models of them, itself: on this host <see cref="ConfigureDynamicEntities"/>
         /// is the one place that names the source. In every environment, because a second
         /// registration is not a finding of the model: it decides in silence which source a
-        /// request reads, and whether the document and the route say so.
+        /// request reads, and whether the document and the route say so. A registration of the
+        /// hook that the service removed is refused for the same reason: the document would
+        /// announce dynamic entities the route and the engine do not have.
         /// </summary>
         /// <param name="services">The services as they are registered so far.</param>
         /// <param name="ofTheHook">The registrations the host made for the hook; none before it did.</param>
-        /// <exception cref="InvalidOperationException">The services hold a registration that is not one of <paramref name="ofTheHook"/>.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The services hold a registration that is not one of <paramref name="ofTheHook"/>, or
+        /// no longer hold one that is.
+        /// </exception>
         private void RefuseDynamicEntitiesOfTheServicesOwn(IServiceCollection services, IReadOnlyList<ServiceDescriptor> ofTheHook)
         {
             var own = services
@@ -741,14 +750,25 @@ namespace Simplic.OxS.Server
                 .Distinct()
                 .ToList();
 
-            if (own.Count == 0)
-                return;
+            if (own.Count > 0)
+                throw new InvalidOperationException(
+                    $"{GetType().Name} registered {string.Join(" and ", own)} itself (services.AddOxQLDynamicEntities, or a registration of its own). "
+                    + $"On this host the source of a service's dynamic entities is named in {nameof(ConfigureDynamicEntities)} and nowhere else "
+                    + $"(entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<TSource>(prefix)): the host registers it, and the schema document, GET /schema/entities, "
+                    + $"the line the start writes and the query engine then name the same source, the same namespace and the same prefix. Remove the registration and override {nameof(ConfigureDynamicEntities)}.");
 
-            throw new InvalidOperationException(
-                $"{GetType().Name} registered {string.Join(" and ", own)} itself (services.AddOxQLDynamicEntities, or a registration of its own). "
-                + $"On this host the source of a service's dynamic entities is named in {nameof(ConfigureDynamicEntities)} and nowhere else "
-                + $"(entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<TSource>(prefix)): the host registers it, and the schema document, GET /schema/entities, "
-                + $"the line the start writes and the query engine then name the same source, the same namespace and the same prefix. Remove the registration and override {nameof(ConfigureDynamicEntities)}.");
+            var removed = ofTheHook
+                .Where(descriptor => !services.Contains(descriptor))
+                .Select(descriptor => descriptor.ServiceType.Name)
+                .Distinct()
+                .ToList();
+
+            if (removed.Count > 0)
+                throw new InvalidOperationException(
+                    $"{GetType().Name} removed the registration of {string.Join(" and ", removed)} that the host made for {nameof(ConfigureDynamicEntities)} (services.RemoveAll, or a removal of its own). "
+                    + "On this host what the hook names is what is registered: the schema document announces the service's dynamic entities and the start writes its line from the hook, "
+                    + "and without the registration GET /schema/entities and the query engine have none of them. "
+                    + $"Leave the registration as the host made it; a service without dynamic entities names no source in {nameof(ConfigureDynamicEntities)}.");
         }
 
         private DynamicEntityOptionsBuilder? dynamicEntities;

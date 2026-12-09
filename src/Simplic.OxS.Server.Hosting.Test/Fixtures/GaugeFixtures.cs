@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using OxQL.AspNetCore;
 using OxQL.AspNetCore.Controllers;
 using OxQL.Core.Attributes;
@@ -307,6 +308,60 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
 
         /// <inheritdoc/>
         public ValueTask<DynamicEntitySet> ReadAsync(Guid organisation, CancellationToken cancellationToken) => throw new InvalidOperationException(Detail);
+    }
+
+    /// <summary>A service that keeps the builder the hook was handed and changes it after the host read it.</summary>
+    public abstract class KeepingGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        private DynamicEntityOptionsBuilder? kept;
+
+        /// <summary>What the service does to the builder once the hook returned.</summary>
+        protected abstract void Change(DynamicEntityOptionsBuilder entities);
+
+        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
+        {
+            base.ConfigureDynamicEntities(entities);
+            kept = entities;
+        }
+
+        protected override void MvcBuilder(IMvcBuilder builder)
+        {
+            base.MvcBuilder(builder);
+            Change(kept!);
+        }
+    }
+
+    /// <summary>A service that names another namespace after the hook returned.</summary>
+    public class LateNamespaceGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : KeepingGaugeStartup(configuration, environment)
+    {
+        protected override void Change(DynamicEntityOptionsBuilder entities) => entities.Namespace = "readings";
+    }
+
+    /// <summary>A service that names another source and another prefix after the hook returned.</summary>
+    public class LateSourceGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : KeepingGaugeStartup(configuration, environment)
+    {
+        protected override void Change(DynamicEntityOptionsBuilder entities) => entities.UseSource<OtherGaugeSource>("late_");
+    }
+
+    /// <summary>A service that names its source in the hook and removes the source the host registered for it.</summary>
+    public class RemovedSourceGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override void MvcBuilder(IMvcBuilder builder)
+        {
+            base.MvcBuilder(builder);
+            builder.Services.RemoveAll<IDynamicEntitySource>();
+        }
+    }
+
+    /// <summary>A service that names its source in the hook and removes everything the host registered for it.</summary>
+    public class RemovedRegistrationGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override void MvcBuilder(IMvcBuilder builder)
+        {
+            base.MvcBuilder(builder);
+            builder.Services.RemoveAll<IDynamicEntitySource>();
+            builder.Services.RemoveAll<global::OxQL.AspNetCore.Dynamic.DynamicEntityModels>();
+        }
     }
 
     /// <summary>A service whose source throws.</summary>

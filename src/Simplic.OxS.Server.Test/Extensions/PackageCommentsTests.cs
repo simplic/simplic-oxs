@@ -51,7 +51,7 @@ namespace Simplic.OxS.Server.Test.Extensions
 
             taken.Where(id => id.StartsWith("T:", StringComparison.Ordinal)).Select(id => id[2..]).Should().BeEquivalentTo(models);
             taken.Where(id => id.StartsWith("P:", StringComparison.Ordinal)).Select(id => id.Substring(2, id.LastIndexOf('.') - 2)).Should().OnlyContain(declaring => models.Contains(declaring));
-            taken.Where(id => id.StartsWith("P:", StringComparison.Ordinal)).Should().HaveCount(107);
+            taken.Where(id => id.StartsWith("P:", StringComparison.Ordinal)).Should().HaveCount(108);
             taken.Where(id => id.StartsWith("M:", StringComparison.Ordinal)).Should().BeEquivalentTo(
                 $"M:{typeof(SchemaController).FullName}.Get(System.Threading.CancellationToken)",
                 $"M:{typeof(SchemaController).FullName}.GetAddonsAsync(System.Threading.CancellationToken)",

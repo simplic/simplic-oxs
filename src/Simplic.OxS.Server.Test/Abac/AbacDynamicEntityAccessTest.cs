@@ -16,13 +16,18 @@ namespace Simplic.OxS.Server.Test.Abac;
 /// <summary>
 /// ABAC on a dynamic entity, an entity a service's users define at run time: the engine asks for
 /// it by its id like for every other entity, so the action is <c>oxs:&lt;id&gt;:read</c>. The ids
-/// are made at run time, which is why a policy names them by prefix. The policy and the evaluator
-/// are the real ones; only the rule set and the subject are given.
+/// are made at run time, which is why a policy names them by prefix, and every one of them is
+/// <c>&lt;namespace&gt;.&lt;prefix&gt;&lt;rest&gt;</c>, which no id of an entity declared in code is: the
+/// pattern <c>oxs:&lt;namespace&gt;.&lt;prefix&gt;*</c> is the grant for them. The policy and the
+/// evaluator are the real ones; only the rule set and the subject are given.
 /// </summary>
 public class AbacDynamicEntityAccessTest
 {
-    private const string Daily = "analytics.kpi_daily";
-    private const string Weekly = "analytics.kpi_weekly";
+    /// <summary>The rule for the dynamic entities of the namespace <c>analytics</c> under the prefix <c>ds_</c>.</summary>
+    private const string Dynamic = "oxs:analytics.ds_*";
+
+    private const string Daily = "analytics.ds_kpi_daily";
+    private const string Weekly = "analytics.ds_kpi_weekly";
 
     private static readonly Guid OrgId = Guid.NewGuid();
 
@@ -61,6 +66,115 @@ public class AbacDynamicEntityAccessTest
     };
 
     [Fact]
+    public async Task TheRuleForThePrefix_AllowsTheReadOfEveryDynamicEntity_PresentAndFuture()
+    {
+        var policy = Policy(Rules(AbacTestData.Rule(AbacEffect.Allow, [Dynamic])));
+
+        (await policy.EntityAsync(Daily, default)).Should().Be(EntityAccess.All);
+        (await policy.EntityAsync(Weekly, default)).Should().Be(EntityAccess.All);
+        (await policy.EntityAsync("analytics.ds_defined_next_year", default)).Should().Be(EntityAccess.All, "the rule names no entity, so it needs none to exist");
+
+        // The id the package's builder makes of a name is one the rule matches.
+        var id = new Simplic.OxS.Server.OxSchema.DynamicEntitySetBuilder("analytics", "ds_").IdOf("trip_cost");
+
+        id.Should().Be("analytics.ds_trip_cost");
+        (await policy.EntityAsync(id, default)).Should().Be(EntityAccess.All);
+
+        // A further segment after the name is still the same entity's id space.
+        (await policy.EntityAsync("analytics.ds_trip.cost", default)).Should().Be(EntityAccess.All);
+    }
+
+    [Fact]
+    public async Task TheRuleForThePrefix_AllowsNoActionOfAnEntityDeclaredInCode()
+    {
+        // Why it holds: a host that declares an entity in code under the namespace of its dynamic
+        // entities whose name starts with the prefix does not start (the hosting tests show it for
+        // a current id and for a retired one). So no id of the service's own starts with
+        // 'analytics.ds_', and no action made of such an id starts with 'oxs:analytics.ds_'.
+        var policy = Policy(Rules(AbacTestData.Rule(AbacEffect.Allow, [Dynamic])));
+        var evaluator = Evaluator(Rules(AbacTestData.Rule(AbacEffect.Allow, [Dynamic])));
+
+        (await policy.EntityAsync("analytics.data_structure", default)).Should().Be(EntityAccess.None);
+        (await policy.EntityAsync("analytics.ds", default)).Should().Be(EntityAccess.None, "'ds' does not start with 'ds_'");
+        (await policy.EntityAsync("analytics.dsx", default)).Should().Be(EntityAccess.None);
+        (await policy.EntityAsync("logistics.ds_tour", default)).Should().Be(EntityAccess.None, "the prefix is the one of this namespace");
+
+        (await evaluator.BuildListFilterAsync(OrgId, "oxs:analytics.data_structure:read")).Decision.Should().Be(AbacDecision.Deny);
+        (await evaluator.BuildListFilterAsync(OrgId, "oxs:analytics.data_structure:write")).Decision.Should().Be(AbacDecision.Deny);
+        (await evaluator.BuildListFilterAsync(OrgId, "oxs:analytics.ds:write")).Decision.Should().Be(AbacDecision.Deny);
+    }
+
+    [Theory]
+    [InlineData("oxs:analytics.ds_kpi_daily:read", true)]
+    [InlineData("oxs:analytics.ds_x:read", true)]
+    [InlineData("OXS:Analytics.DS_x:read", true)]
+    [InlineData("oxs:analytics.ds_:read", true)]
+    [InlineData("oxs:analytics.ds:read", false)]
+    [InlineData("oxs:analytics.d:read", false)]
+    [InlineData("oxs:analytics.data_structure:read", false)]
+    [InlineData("oxs:analytics.data_structure:write", false)]
+    [InlineData("oxs:analytics:read", false)]
+    [InlineData("oxs:data-analytics.ds_x:read", false)]
+    public void TheMatcher_ReadsTheRuleForThePrefix_AsTheStartOfAnAction(string action, bool matches)
+    {
+        AbacEvaluator.ActionMatches([Dynamic], action).Should().Be(matches);
+    }
+
+    [Fact]
+    public async Task TheRuleForThePrefix_IsAPrefix_SoItAllowsWhateverElseAServiceNamesUnderIt()
+    {
+        // What the rule is in the matcher: everything that starts with 'oxs:analytics.ds_'. The
+        // package asks for one action of a dynamic entity, its read (AbacOxQLAccessPolicy), and
+        // nothing writes one through it. The actions of repositories and endpoints are texts a
+        // service writes in its code (AbacReadAction, [AbacWrite]): one that starts with the
+        // prefix of the dynamic entities would be allowed with them. This test states what
+        // happens, so that a change to the matcher is a decision and not an accident.
+        var evaluator = Evaluator(Rules(AbacTestData.Rule(AbacEffect.Allow, [Dynamic])));
+
+        (await evaluator.BuildListFilterAsync(OrgId, $"oxs:{Daily}:read")).Decision.Should().Be(AbacDecision.Allow);
+        (await evaluator.BuildListFilterAsync(OrgId, $"oxs:{Daily}:write")).Decision.Should().Be(AbacDecision.Allow);
+    }
+
+    [Fact]
+    public async Task ADenyRuleForThePrefix_ClosesTheDynamicEntities_AndLeavesTheOnesDeclaredInCode()
+    {
+        var policy = Policy(Rules(
+            AbacTestData.Rule(AbacEffect.Allow, ["oxs:analytics.*"], ruleId: "allow"),
+            AbacTestData.Rule(AbacEffect.Deny, [Dynamic], ruleId: "deny")));
+
+        (await policy.EntityAsync(Daily, default)).Allowed.Should().BeFalse();
+        (await policy.EntityAsync("analytics.data_structure", default)).Allowed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AServiceThatListsActionPrefixes_KeepsTheRuleForThePrefix_WhereItListsTheNamespaceOrThePrefix()
+    {
+        // Abac:Sync:ActionPrefixes keeps a rule where its pattern can match an action under a
+        // listed prefix. The rule for the dynamic entities is under the namespace, so it is kept
+        // by the same entry that keeps the rules of the service's own entities, and dropped by a
+        // service that lists only the prefix of its name (data-analytics, entities under analytics).
+        CompiledPolicy[] policies = [AbacTestData.Policy(OrgId, "p", AbacTestData.Rule(AbacEffect.Allow, [Dynamic]))];
+
+        AbacActionPrefixFilter.IsRelevant([Dynamic], []).Should().BeTrue();
+        AbacActionPrefixFilter.IsRelevant([Dynamic], ["oxs:analytics."]).Should().BeTrue();
+        AbacActionPrefixFilter.IsRelevant([Dynamic], ["oxs:analytics.ds_"]).Should().BeTrue();
+        AbacActionPrefixFilter.IsRelevant([Dynamic], ["oxs:"]).Should().BeTrue();
+        AbacActionPrefixFilter.IsRelevant([Dynamic], ["oxs:data-analytics."]).Should().BeFalse();
+        AbacActionPrefixFilter.IsRelevant([Dynamic], ["oxs:analytics.data_structure:"]).Should().BeFalse();
+
+        AbacPolicySnapshot Kept(params string[] prefixes) => new()
+        {
+            Status = AbacPolicySnapshotStatus.Loaded,
+            Source = AbacPolicySource.Redis,
+            SetId = "set-1",
+            Policies = AbacActionPrefixFilter.Apply(policies, prefixes),
+        };
+
+        (await Policy(Kept("oxs:data-analytics.", "oxs:analytics.")).EntityAsync(Daily, default)).Should().Be(EntityAccess.All);
+        (await Policy(Kept("oxs:data-analytics.")).EntityAsync(Daily, default)).Allowed.Should().BeFalse("the organisation has a policy and the service kept no rule of it");
+    }
+
+    [Fact]
     public async Task APrefixRuleForTheNamespace_AllowsEveryDynamicEntityOfIt()
     {
         var policy = Policy(Rules(AbacTestData.Rule(AbacEffect.Allow, ["oxs:analytics.*"])));
@@ -73,14 +187,13 @@ public class AbacDynamicEntityAccessTest
     [Fact]
     public async Task APrefixRuleForTheNamespace_IsNoReadOnlyGrant_ItAllowsTheWritesOfTheNamespaceToo()
     {
-        // Why it matters: a dynamic entity that does not exist yet can only be named by prefix,
-        // and the one prefix the matcher has is the trailing '*'. Whoever writes
-        // 'oxs:analytics.*' to let users read the dynamic entities of the namespace also allows
-        // every other action under it: the read of the service's own entities, and their writes
-        // (AbacWriteFilter asks for 'oxs:<entity id>:write' through the same evaluator).
-        // A read-only grant for all dynamic entities of a namespace cannot be expressed with
-        // the matcher as it is; OX_SCHEMA.md section 1.16 says so and lists it as open. This
-        // test states what happens, so that a change to the matcher is a decision and not an accident.
+        // Why it matters: whoever writes 'oxs:analytics.*' to let users read the dynamic
+        // entities of the namespace also allows every other action under it: the read of the
+        // service's own entities, and their writes (AbacWriteFilter asks for
+        // 'oxs:<entity id>:write' through the same evaluator). The rule for the dynamic
+        // entities is the one for their prefix, 'oxs:analytics.ds_*'; OX_SCHEMA.md section 1.16
+        // says so. This test states what the wider rule does, so that nobody takes it for the
+        // narrower one.
         var evaluator = Evaluator(Rules(AbacTestData.Rule(AbacEffect.Allow, ["oxs:analytics.*"])));
 
         (await evaluator.BuildListFilterAsync(OrgId, $"oxs:{Daily}:read")).Decision.Should().Be(AbacDecision.Allow);

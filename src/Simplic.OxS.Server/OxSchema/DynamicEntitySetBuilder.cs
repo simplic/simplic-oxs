@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OxQL.Model;
+using OxQL.AspNetCore.Dynamic;
 using OxQL.Model.Build;
 using OxQL.Model.Dynamic;
 
@@ -13,35 +14,88 @@ namespace Simplic.OxS.Server.OxSchema
     /// entity gets its key (<c>id</c>, stored as <c>_id</c>) and its organisation scope
     /// (<c>organizationId</c>) without being asked.
     /// <para>
+    /// The builder knows the namespace and the name prefix of the service's dynamic entities,
+    /// and makes the id: a service hands <see cref="Entity"/> the name it keeps of a definition
+    /// (<c>trip_cost</c>) and the entity is <c>analytics.ds_trip_cost</c>, which
+    /// <see cref="IdOf"/> answers wherever else the service needs it. An id written by hand is
+    /// the one way to forget the prefix, and the engine leaves an entity without it out.
+    /// </para>
+    /// <para>
     /// The builder writes; it does not judge. What the engine does not accept of a set (a kind a
     /// dynamic entity cannot have, a name that is no member name, a storage name that starts
     /// with <c>__</c>, a type that holds itself) it leaves out with a finding when it composes
     /// the set, and a service that composes when a definition is saved refuses there:
-    /// <see cref="global::OxQL.AspNetCore.Dynamic.DynamicEntityModels.Compose"/>, on the
-    /// singleton of the host, composes a set as a request of the service would, with the
-    /// service's model, namespace and configured limits, and keeps nothing.
+    /// <see cref="DynamicEntityModels.Compose"/>, on the singleton of the host, composes a set
+    /// as a request of the service would, with the service's model, namespace, prefix and
+    /// configured limits, and keeps nothing.
     /// </para>
     /// </summary>
     public sealed class DynamicEntitySetBuilder
     {
-        private readonly string @namespace;
         private readonly SortedDictionary<string, DynamicTypeBuilder> entries = new(StringComparer.Ordinal);
         private readonly Dictionary<string, EntityStorage> storage = new(StringComparer.Ordinal);
 
-        /// <summary>A set under the service's namespace (<c>Bootstrap.ConfigureDynamicEntities</c>).</summary>
-        /// <param name="namespace">The first segment of every entity id of the set.</param>
-        public DynamicEntitySetBuilder(string @namespace)
+        /// <summary>
+        /// A set of the host's dynamic entities: under the namespace and with the prefix the
+        /// service named in <c>Bootstrap.ConfigureDynamicEntities</c>, read from the singleton
+        /// the host registered, which a source takes in its constructor. A source that builds
+        /// its sets so cannot name another prefix than the host's.
+        /// </summary>
+        /// <param name="host">The models of the host's dynamic entities.</param>
+        public DynamicEntitySetBuilder(DynamicEntityModels host)
+            : this((host ?? throw new ArgumentNullException(nameof(host))).Namespace, host.Prefix)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(@namespace);
-
-            this.@namespace = @namespace;
         }
 
         /// <summary>
-        /// Adds the entity <c>&lt;namespace&gt;.&lt;name&gt;</c> with its key and its scope, and
-        /// answers the builder of its further members.
+        /// A set under a namespace and a prefix written out: the ones the service named in
+        /// <c>Bootstrap.ConfigureDynamicEntities</c>, or the engine leaves every entity out.
         /// </summary>
-        /// <param name="name">The part of the id after the namespace: lower-case letters, digits and <c>_</c>, segments separated by <c>.</c>.</param>
+        /// <param name="namespace">The first segment of every entity id of the set: a lower-case letter followed by lower-case letters, digits and <c>_</c>.</param>
+        /// <param name="prefix">What the name of every entity of the set starts with: a lower-case letter followed by lower-case letters, digits and <c>_</c>, at most 16 characters.</param>
+        /// <exception cref="ArgumentException">The namespace is not the first segment of an entity id, or the prefix is missing or none.</exception>
+        public DynamicEntitySetBuilder(string @namespace, string prefix)
+        {
+            if (!DynamicEntityComposer.IsNamespace(@namespace))
+                throw new ArgumentException(
+                    $"'{@namespace}' cannot be the namespace of dynamic entities: the first segment of an entity id is a lower-case letter followed by lower-case letters, digits and '_'.",
+                    nameof(@namespace));
+
+            if (!DynamicEntityComposer.IsPrefix(prefix))
+                throw new ArgumentException(
+                    $"'{prefix}' cannot be the name prefix of dynamic entities: a prefix is a lower-case letter followed by lower-case letters, digits and '_', "
+                    + $"at most {DynamicEntityComposer.MaxPrefixLength} characters, like 'ds_'.",
+                    nameof(prefix));
+
+            Namespace = @namespace;
+            Prefix = prefix;
+        }
+
+        /// <summary>The first segment of every entity id of the set.</summary>
+        public string Namespace { get; }
+
+        /// <summary>What the name of every entity of the set starts with.</summary>
+        public string Prefix { get; }
+
+        /// <summary>
+        /// The id of the dynamic entity a service keeps under <paramref name="name"/>:
+        /// <c>&lt;namespace&gt;.&lt;prefix&gt;&lt;name&gt;</c>, <c>analytics.ds_trip_cost</c> for
+        /// <c>trip_cost</c>. It is the id <see cref="Entity"/> gives the entity, the one a query
+        /// names and the one in the action a policy grants (<c>oxs:&lt;id&gt;:read</c>).
+        /// </summary>
+        /// <param name="name">The name without the prefix. The prefix is always put before it: a name that starts with the prefix already has it twice afterwards.</param>
+        public string IdOf(string name)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+            return $"{Namespace}.{Prefix}{name}";
+        }
+
+        /// <summary>
+        /// Adds the entity <c>&lt;namespace&gt;.&lt;prefix&gt;&lt;name&gt;</c> (<see cref="IdOf"/>) with its
+        /// key and its scope, and answers the builder of its further members.
+        /// </summary>
+        /// <param name="name">The name the service keeps of the entity, without the prefix: lower-case letters, digits and <c>_</c>, further segments separated by <c>.</c>.</param>
         /// <param name="collection">The collection the entity's rows are stored in: not blank, without <c>$</c>, and not one that starts with <c>system.</c>. It is no part of what is published, nor of the revision.</param>
         /// <param name="displayName">What a user reads for the entity.</param>
         /// <param name="description">What the entity is.</param>
@@ -51,9 +105,31 @@ namespace Simplic.OxS.Server.OxSchema
         public DynamicTypeBuilder Entity(string name, string collection, string? displayName = null, string? description = null, string scopeStorageName = "OrganizationId", string? database = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+            return EntityWithId(IdOf(name), collection, displayName, description, scopeStorageName, database);
+        }
+
+        /// <summary>
+        /// Adds an entity under an id written out, for a service that keeps the whole id of a
+        /// definition; everything else is as in <see cref="Entity"/>. The id is taken as it is:
+        /// the engine leaves an entity out whose id is not under the service's namespace
+        /// (<c>dynamic-id-invalid</c>) or whose name does not start with the prefix
+        /// (<c>dynamic-entity-prefix-missing</c>), so a service that can hand over the name
+        /// uses <see cref="Entity"/>.
+        /// </summary>
+        /// <param name="id">The whole id, <c>&lt;namespace&gt;.&lt;prefix&gt;&lt;rest&gt;</c>.</param>
+        /// <param name="collection">The collection the entity's rows are stored in.</param>
+        /// <param name="displayName">What a user reads for the entity.</param>
+        /// <param name="description">What the entity is.</param>
+        /// <param name="scopeStorageName">The stored name of the organisation id of a row.</param>
+        /// <param name="database">The database of the collection, where it is not the service's own.</param>
+        /// <exception cref="ArgumentException">The set already has an entity of that id.</exception>
+        public DynamicTypeBuilder EntityWithId(string id, string collection, string? displayName = null, string? description = null, string scopeStorageName = "OrganizationId", string? database = null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(id);
             ArgumentException.ThrowIfNullOrWhiteSpace(collection);
 
-            var entity = Add(new DynamicTypeBuilder($"{@namespace}.{name}", entity: true, displayName, description));
+            var entity = Add(new DynamicTypeBuilder(id, entity: true, displayName, description));
 
             storage[entity.Id] = new EntityStorage(collection, database);
 

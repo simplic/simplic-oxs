@@ -62,9 +62,9 @@ namespace Simplic.OxS.Server.Extensions
         public const string SchemaEntities = """
             {
               "schemaVersion": "1.1",
-              "revision": "sha256:d00e4eb6eb2b615a4c8600b82f207c3cec96d3c4825d44476a96176494018ae6",
+              "revision": "sha256:af516fc2ff43fac0b5f11551cc1cc0ad7640d492d56d4095d6337f2a4b25e1bc",
               "types": {
-                "parcel.route_load": {
+                "parcel.ds_route_load": {
                   "displayName": "Load per route",
                   "entity": true,
                   "aliases": [],

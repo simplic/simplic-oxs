@@ -45,8 +45,8 @@ namespace Simplic.OxS.Server.Hosting.Test
             var described = members.Where(member => member.Schema["description"] is not null).ToList();
 
             Models.Should().OnlyContain(model => schemas[model]!["description"] != null);
-            members.Should().HaveCount(104);
-            described.Should().HaveCount(93);
+            members.Should().HaveCount(105);
+            described.Should().HaveCount(94);
 
             // A member that points to another model has no description of its own beside the pointer: the model's is its.
             members.Except(described).Select(member => $"{member.Model}.{member.Name}").Should().BeEquivalentTo(
@@ -88,7 +88,7 @@ namespace Simplic.OxS.Server.Hosting.Test
                 .OfType<string>()
                 .ToList();
 
-            all.Should().HaveCount(93 + 20);
+            all.Should().HaveCount(94 + 20);
 
             foreach (var description in all)
             {

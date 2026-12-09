@@ -51,12 +51,14 @@ namespace Simplic.OxS.Server.OxSchema
         public bool RequireAuthorization { get; init; }
 
         /// <summary>
-        /// The namespace of the service's dynamic entities, or null for a service that has none.
-        /// A host fills it from <c>Bootstrap.ConfigureDynamicEntities</c>; the document then says
-        /// that the service has dynamic entities (<c>dynamicEntities</c>), and says nothing of
-        /// them otherwise, so the document of a service without them is what it was.
+        /// The namespace and the name prefix of the service's dynamic entities, or null for a
+        /// service that has none. A host fills it from <c>Bootstrap.ConfigureDynamicEntities</c>;
+        /// the document then says that the service has dynamic entities and what their ids
+        /// start with (<c>dynamicEntities</c>), and says nothing of them otherwise, so the
+        /// document of a service without them is what it was. The two are one value, so that a
+        /// document never announces a namespace without the prefix.
         /// </summary>
-        public string? DynamicEntityNamespace { get; init; }
+        public OxSchemaDynamicEntities? DynamicEntities { get; init; }
 
         /// <summary>Current entity id to the ids it retired, for the entities of this service that renamed theirs.</summary>
         public IReadOnlyDictionary<string, IReadOnlyList<string>> RetiredEntityIds { get; init; } =

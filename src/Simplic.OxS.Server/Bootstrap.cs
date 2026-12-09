@@ -262,6 +262,7 @@ namespace Simplic.OxS.Server
 
                 services.AddTransient<IStartupFilter>(provider => new DynamicEntitiesStartLog(
                     dynamicEntities.Namespace,
+                    dynamicEntities.Prefix!,
                     dynamicEntities.Source!,
                     provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()));
             }
@@ -572,13 +573,18 @@ namespace Simplic.OxS.Server
         /// <summary>
         /// Declares that the service has dynamic entities: entities its users define at run
         /// time, per organisation, that OxQL reads like the ones the service declares in code.
-        /// A service that has them names their source here
-        /// (<see cref="DynamicEntityOptionsBuilder.UseSource{TSource}"/>), and here only: a
+        /// A service that has them names their source and the prefix of their names here
+        /// (<c>entities.UseSource&lt;TSource&gt;(prefix: "ds_")</c>,
+        /// <see cref="DynamicEntityOptionsBuilder.UseSource{TSource}"/>), and here only: a
         /// service that registers an <see cref="global::OxQL.Model.Dynamic.IDynamicEntitySource"/>
         /// itself, or calls the query engine's <c>AddOxQLDynamicEntities</c>, does not start.
-        /// Their namespace is the one of the entities the service declares in code (the query
-        /// engine refuses a host whose own entities are all under another); a service that
-        /// declares none names it where its name is not the first segment of their ids.
+        /// An id of theirs is <c>&lt;namespace&gt;.&lt;prefix&gt;&lt;rest&gt;</c>. The namespace is the one
+        /// of the entities the service declares in code (the query engine refuses a host whose
+        /// own entities are all under another); a service that declares none names it where its
+        /// name is not the first segment of their ids. The prefix is required, and no entity
+        /// the service declares in code under that namespace has a name that starts with it:
+        /// a service without a prefix, with one that is none, or with such an entity does not
+        /// start.
         /// What follows from it, the format of a dynamic entity and its rules are described in
         /// OX_SCHEMA.md.
         /// </summary>
@@ -597,17 +603,24 @@ namespace Simplic.OxS.Server
         /// <param name="typeAssemblies">The assemblies that hold the service's own entities (<see cref="OxQLTypeAssemblies"/>).</param>
         /// <exception cref="InvalidOperationException">
         /// The service names a source, and its namespace is not the first segment of an entity
-        /// id or not the namespace of the entities the service declares in code.
+        /// id or not the namespace of the entities the service declares in code, or its prefix
+        /// is missing, is no prefix, or is what the name of an entity the service declares in
+        /// code under that namespace starts with.
         /// </exception>
         internal DynamicEntityOptionsBuilder? DynamicEntities(IReadOnlyList<Assembly> typeAssemblies)
         {
             if (dynamicEntitiesAsked)
                 return dynamicEntities;
 
+            string[]? ids = null;
             string[]? scanned = null;
 
             // Read when the namespace is: a service without a source pays for no scan.
-            string[] Own() => scanned ??= EntityNamespaces(typeAssemblies);
+            string[] Ids() => ids ??= EntityIds(typeAssemblies);
+
+            // The namespaces of the service's own entities as the query engine reads them: the
+            // first segment of every id (the whole id where it has one segment), each once.
+            string[] Own() => scanned ??= [.. Ids().Select(id => id.Split('.')[0]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
             // The ones of them a dynamic entity can be under: the first segment of an entity id.
             string[] Usable() => [.. Own().Where(global::OxQL.Model.Dynamic.DynamicEntityComposer.IsNamespace)];
@@ -640,6 +653,35 @@ namespace Simplic.OxS.Server
                     throw new InvalidOperationException(
                         $"'{named}' cannot be the namespace of the dynamic entities of {GetType().Name}: the first segment of an entity id is a lower-case letter "
                         + $"followed by lower-case letters, digits and '_'. Set {nameof(DynamicEntityOptionsBuilder)}.{nameof(DynamicEntityOptionsBuilder.Namespace)} in {nameof(ConfigureDynamicEntities)}.");
+
+                // The prefix, as the namespace: the query engine refuses the same registration,
+                // and this is the message that names the hook and what to write in it.
+                var prefix = declared.Prefix;
+                var call = $"entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<{declared.Source.Name}>(prefix: \"ds_\")";
+                var grammar = $"a lower-case letter followed by lower-case letters, digits and '_', at most {(global::OxQL.Model.Dynamic.DynamicEntityComposer.MaxPrefixLength)} characters";
+
+                if (string.IsNullOrEmpty(prefix))
+                    throw new InvalidOperationException(
+                        $"{GetType().Name} names the source of its dynamic entities without a name prefix. The id of a dynamic entity is <namespace>.<prefix><name>, "
+                        + $"and the prefix ({grammar}) is what no entity the service declares in code is named with. Name it with the source in "
+                        + $"{nameof(ConfigureDynamicEntities)}: {call} makes '{named}.ds_<name>' of every dynamic entity.");
+
+                if (!global::OxQL.Model.Dynamic.DynamicEntityComposer.IsPrefix(prefix))
+                    throw new InvalidOperationException(
+                        $"'{(prefix.Length > 40 ? prefix[..40] + "…" : prefix)}' cannot be the name prefix of the dynamic entities of {GetType().Name}: a prefix is {grammar}. "
+                        + $"Name one with the source in {nameof(ConfigureDynamicEntities)}, for example {call}, which makes '{named}.ds_<name>' of every dynamic entity.");
+
+                // The entities the service declares in code; the engine checks the ids they
+                // retired as well, when the model is built.
+                var reserved = $"{named}.{prefix}";
+                var taken = Ids().Where(id => id.StartsWith(reserved, StringComparison.Ordinal)).ToArray();
+
+                if (taken.Length > 0)
+                    throw new InvalidOperationException(
+                        $"{GetType().Name} declares {string.Join(", ", taken.Select(one => $"'{one}'"))} in code, and '{reserved}' is what the id of every dynamic entity of the service "
+                        + $"starts with (the prefix '{prefix}' it names in {nameof(ConfigureDynamicEntities)}): an id that starts so is a dynamic entity's and never one the service declares. "
+                        + $"Rename the {(taken.Length == 1 ? "entity" : "entities")} in [OxQLType], or name another prefix in "
+                        + $"entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<{declared.Source.Name}>(prefix: …).");
             }
 
             dynamicEntities = declared.Source != null ? declared : null;
@@ -649,13 +691,13 @@ namespace Simplic.OxS.Server
         }
 
         /// <summary>
-        /// The namespaces of the entities the service declares in code, as the query engine
-        /// reads them: the first segment of every id an <c>[OxQLType]</c> of
-        /// <paramref name="typeAssemblies"/> declares (the whole id where it has one segment),
-        /// each once, ordinally sorted. Empty where the types cannot be read: the schema build
-        /// reports that, and the service then has no entity of its own.
+        /// The ids of the entities the service declares in code, as the query engine reads
+        /// them: the normalized id of every <c>[OxQLType]</c> of
+        /// <paramref name="typeAssemblies"/>, each once, ordinally sorted. Empty where the types
+        /// cannot be read: the schema build reports that, and the service then has no entity of
+        /// its own.
         /// </summary>
-        private static string[] EntityNamespaces(IReadOnlyList<Assembly> typeAssemblies)
+        private static string[] EntityIds(IReadOnlyList<Assembly> typeAssemblies)
         {
             try
             {
@@ -665,7 +707,7 @@ namespace Simplic.OxS.Server
                         .SelectMany(assembly => assembly.GetTypes())
                         .Select(type => type.GetCustomAttribute<global::OxQL.Core.Attributes.OxQLTypeAttribute>(inherit: false))
                         .OfType<global::OxQL.Core.Attributes.OxQLTypeAttribute>()
-                        .Select(declaration => global::OxQL.Model.Build.WireNames.NormalizeEntityId(declaration.TypeName).Split('.')[0])
+                        .Select(declaration => global::OxQL.Model.Build.WireNames.NormalizeEntityId(declaration.TypeName))
                         .Distinct(StringComparer.Ordinal)
                         .Order(StringComparer.Ordinal),
                 ];
@@ -705,8 +747,8 @@ namespace Simplic.OxS.Server
             throw new InvalidOperationException(
                 $"{GetType().Name} registered {string.Join(" and ", own)} itself (services.AddOxQLDynamicEntities, or a registration of its own). "
                 + $"On this host the source of a service's dynamic entities is named in {nameof(ConfigureDynamicEntities)} and nowhere else "
-                + $"(entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<TSource>()): the host registers it, and the schema document, GET /schema/entities, "
-                + $"the line the start writes and the query engine then name the same source and the same namespace. Remove the registration and override {nameof(ConfigureDynamicEntities)}.");
+                + $"(entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<TSource>(prefix)): the host registers it, and the schema document, GET /schema/entities, "
+                + $"the line the start writes and the query engine then name the same source, the same namespace and the same prefix. Remove the registration and override {nameof(ConfigureDynamicEntities)}.");
         }
 
         private DynamicEntityOptionsBuilder? dynamicEntities;
@@ -820,9 +862,29 @@ namespace Simplic.OxS.Server
 
             // The host's alone: a service has dynamic entities by naming their source in
             // ConfigureDynamicEntities, and ConfigureOxSchema can neither announce nor hide them.
-            schema.DynamicEntityNamespace = DynamicEntities(typeAssemblies)?.Namespace;
+            var dynamicEntities = DynamicEntities(typeAssemblies);
+
+            schema.DynamicEntities = dynamicEntities != null
+                ? new OxSchemaDynamicEntities { Namespace = dynamicEntities.Namespace, Prefix = dynamicEntities.Prefix! }
+                : null;
 
             SerializerRegistrationOrder.Explain(nameof(ConfigureOxSchema), () => ConfigureOxSchema(schema));
+
+            // An id an entity retired still resolves, so it is the service's own like a current
+            // one: none is where a dynamic entity is named. The ids declared in code were checked
+            // when the hook was read; the retired ones are known only now. The query engine
+            // refuses the same host when it starts; this is the message that names the hooks.
+            if (dynamicEntities != null)
+            {
+                var reserved = $"{dynamicEntities.Namespace}.{dynamicEntities.Prefix}";
+                var taken = schema.RetiredIds.Where(id => id.StartsWith(reserved, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+                if (taken.Length > 0)
+                    throw new InvalidOperationException(
+                        $"{GetType().Name} retires {string.Join(", ", taken.Select(one => $"'{one}'"))} in {nameof(ConfigureOxSchema)}, and '{reserved}' is what the id of every dynamic entity of the service "
+                        + $"starts with (the prefix '{dynamicEntities.Prefix}' it names in {nameof(ConfigureDynamicEntities)}): a retired id still resolves to the entity that had it, so an id that starts so "
+                        + $"could be either. Name another prefix in entities.{nameof(DynamicEntityOptionsBuilder.UseSource)}<{dynamicEntities.Source!.Name}>(prefix: …).");
+            }
         }
 
         /// <summary>

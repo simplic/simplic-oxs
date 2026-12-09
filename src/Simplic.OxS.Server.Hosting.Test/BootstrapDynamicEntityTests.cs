@@ -207,8 +207,8 @@ namespace Simplic.OxS.Server.Hosting.Test
             var document = JsonNode.Parse(text)!.AsObject();
 
             document.Select(member => member.Key).Should().Equal("schemaVersion", "service", "api", "revision", "limits", "dynamicEntities", "types");
-            document["dynamicEntities"]!.ToJsonString().Should().Be("""{"namespace":"gauge"}""");
-            document["types"]!.AsObject().Select(type => type.Key).Should().Contain("gauge.station").And.NotContain("gauge.reading");
+            document["dynamicEntities"]!.ToJsonString().Should().Be("""{"namespace":"gauge","prefix":"rt_"}""");
+            document["types"]!.AsObject().Select(type => type.Key).Should().Contain("gauge.station").And.NotContain("gauge.rt_reading");
 
             // The member is inside the revision, which is verified as section 1.2 says: on the text.
             var revision = document["revision"]!.GetValue<string>();
@@ -266,9 +266,9 @@ namespace Simplic.OxS.Server.Hosting.Test
             var read = JsonSerializer.Deserialize<OxSchemaEntitySet>(body, strict)!;
 
             read.SchemaVersion.Should().Be(OxSchemaDocument.CurrentSchemaVersion);
-            read.Types.Keys.Should().Equal("gauge.reading", "t_position", "t_sample");
+            read.Types.Keys.Should().Equal("gauge.rt_reading", "t_position", "t_sample");
 
-            var reading = read.Types["gauge.reading"];
+            var reading = read.Types["gauge.rt_reading"];
 
             reading.Entity.Should().BeTrue();
             reading.Queryable.Should().BeTrue();
@@ -340,7 +340,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             var third = JsonNode.Parse(await changed.Content.ReadAsStringAsync())!;
 
             third["revision"]!.GetValue<string>().Should().NotBe(first.Revision);
-            third["types"]!["gauge.reading"]!["properties"]!.AsArray().Select(member => member!["name"]!.GetValue<string>()).Should().Contain("note");
+            third["types"]!["gauge.rt_reading"]!["properties"]!.AsArray().Select(member => member!["name"]!.GetValue<string>()).Should().Contain("note");
         }
 
         [Fact]
@@ -411,7 +411,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             var strict = new JsonSerializerOptions(OxSchemaJson.Canonical) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
             var example = answer["example"].Deserialize<OxSchemaEntitySet>(strict)!;
 
-            example.Types.Keys.Should().Equal("parcel.route_load", "t_heaviest");
+            example.Types.Keys.Should().Equal("parcel.ds_route_load", "t_heaviest");
 
             // And it is one the engine writes, member for member: the engine is handed the
             // example's own types (with the two storage names a set states and an answer leaves
@@ -425,8 +425,8 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             var composition = DynamicEntityComposer.Compose(
                 OxSchemaCheck.Build<ParcelStartup>().Registry.Model,
-                new DynamicEntitySet(set.RootElement, new Dictionary<string, EntityStorage> { ["parcel.route_load"] = new EntityStorage("route_load", null) }),
-                new DynamicEntityOptions { Namespace = "parcel" });
+                new DynamicEntitySet(set.RootElement, new Dictionary<string, EntityStorage> { ["parcel.ds_route_load"] = new EntityStorage("route_load", null) }),
+                new DynamicEntityOptions { Namespace = "parcel", Prefix = "ds_" });
 
             composition.Findings.Should().BeEmpty();
 
@@ -450,7 +450,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             {
                 using var message = AsUser(new HttpRequestMessage(HttpMethod.Post, "/gauge-api/v1/OxQL/query")
                 {
-                    Content = new StringContent("""{"entityType":"gauge.reading","pipeline":[]}""", Encoding.UTF8, "application/json"),
+                    Content = new StringContent("""{"entityType":"gauge.rt_reading","pipeline":[]}""", Encoding.UTF8, "application/json"),
                 }, organisation);
 
                 if (contract is not null)
@@ -469,9 +469,9 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             var composed = engine.Contexts[0].Dynamic!;
 
-            composed.Entities.Should().Equal("gauge.reading");
-            composed.Model.Entities.Keys.Should().Contain(["gauge.reading", "gauge.station"]);
-            composed.Model.Entities["gauge.reading"].Collection.Should().Be("gauge_readings");
+            composed.Entities.Should().Equal("gauge.rt_reading");
+            composed.Model.Entities.Keys.Should().Contain(["gauge.rt_reading", "gauge.station"]);
+            composed.Model.Entities["gauge.rt_reading"].Collection.Should().Be("gauge_readings");
             composed.Findings.Should().BeEmpty();
             composed.Revision.Should().Be((await ReadAsync(client)).Revision, "the route publishes the composition the query was bound against");
 
@@ -497,7 +497,7 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             using var listed = await client.SendAsync(Get("/gauge-hub-api/v1/schema/entities"));
 
-            JsonNode.Parse(await listed.Content.ReadAsStringAsync())!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.reading", "t_position", "t_sample");
+            JsonNode.Parse(await listed.Content.ReadAsStringAsync())!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.rt_reading", "t_position", "t_sample");
 
             // Saying what it is anyway changes nothing.
             OxSchemaCheck.Build<OwnNamespaceGaugeStartup>().Document.DynamicEntities!.Namespace.Should().Be("gauge");
@@ -513,7 +513,7 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             JsonNode.Parse(await client.GetStringAsync("/gauge-api/v1/schema"))!["dynamicEntities"]!["namespace"]!.GetValue<string>().Should().Be("readings");
             host.Services.GetRequiredService<DynamicEntityModels>().Namespace.Should().Be("readings");
-            JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("readings.reading", "t_position", "t_sample");
+            JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("readings.rt_reading", "t_position", "t_sample");
         }
 
         [Theory]
@@ -584,8 +584,8 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             build.Should().Throw<InvalidOperationException>().WithMessage(
                 $"{typeof(TStartup).Name} registered {registered} itself (services.AddOxQLDynamicEntities, or a registration of its own). "
-                + "On this host the source of a service's dynamic entities is named in ConfigureDynamicEntities and nowhere else (entities.UseSource<TSource>()): "
-                + "the host registers it, and the schema document, GET /schema/entities, the line the start writes and the query engine then name the same source and the same namespace. "
+                + "On this host the source of a service's dynamic entities is named in ConfigureDynamicEntities and nowhere else (entities.UseSource<TSource>(prefix)): "
+                + "the host registers it, and the schema document, GET /schema/entities, the line the start writes and the query engine then name the same source, the same namespace and the same prefix. "
                 + "Remove the registration and override ConfigureDynamicEntities.");
         }
 
@@ -632,7 +632,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             // ConfigureOxSchema once could clear the member of a service with a source, or write
             // it for a service without one: a client asks the route only where the document
             // carries the member. A service's code no longer compiles against a setter.
-            var announced = typeof(OxSchemaOptionsBuilder).GetProperty(nameof(OxSchemaOptionsBuilder.DynamicEntityNamespace))!;
+            var announced = typeof(OxSchemaOptionsBuilder).GetProperty(nameof(OxSchemaOptionsBuilder.DynamicEntities))!;
 
             announced.GetMethod!.IsPublic.Should().BeTrue();
             announced.SetMethod!.IsAssembly.Should().BeTrue("only the host's wiring sets it, from the source the service names in ConfigureDynamicEntities");
@@ -647,7 +647,7 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             log.Entries.Where(entry => entry.Message.StartsWith("OxQL dynamic entities", StringComparison.Ordinal)).Should().ContainSingle().Which.Should().Be((
                 LogLevel.Information,
-                $"OxQL dynamic entities: namespace gauge, read per organisation by {typeof(GaugeSource).FullName}; GET /schema/entities publishes them"));
+                $"OxQL dynamic entities: namespace gauge, name prefix rt_, read per organisation by {typeof(GaugeSource).FullName}; GET /schema/entities publishes them"));
 
             var without = new CapturedLog();
 
@@ -657,11 +657,139 @@ namespace Simplic.OxS.Server.Hosting.Test
         }
 
         [Fact]
+        public async Task TheDocumentAnnouncesThePrefix_TheEngineComposesWithIt_AndASourceReadsBothFromTheHost()
+        {
+            using var host = await StartAsync<HostNamedGaugeStartup>(new GaugeDefinitions());
+            using var client = host.GetTestClient();
+
+            // namespace, then prefix: the two members a reader refuses the announcement without.
+            JsonNode.Parse(await client.GetStringAsync("/gauge-api/v1/schema"))!["dynamicEntities"]!.ToJsonString().Should().Be("""{"namespace":"gauge","prefix":"live_"}""");
+
+            var models = host.Services.GetRequiredService<DynamicEntityModels>();
+
+            models.Namespace.Should().Be("gauge");
+            models.Prefix.Should().Be("live_", "the engine composes with the prefix the document announces");
+
+            // The source wrote neither out: it built its set from the singleton of the host.
+            JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.live_reading");
+
+            OxSchemaCheck.Build<HostNamedGaugeStartup>().Document.DynamicEntities.Should().Be(new OxSchemaDynamicEntities { Namespace = "gauge", Prefix = "live_" });
+        }
+
+        [Theory]
+        [InlineData("Production")]
+        [InlineData("Development")]
+        public void AServiceThatNamesNoPrefix_DoesNotStart_AndIsToldWhatToWrite(string environment)
+        {
+            const string told =
+                " names the source of its dynamic entities without a name prefix. The id of a dynamic entity is <namespace>.<prefix><name>, "
+                + "and the prefix (a lower-case letter followed by lower-case letters, digits and '_', at most 16 characters) is what no entity the service declares in code is named with. "
+                + "Name it with the source in ConfigureDynamicEntities: entities.UseSource<GaugeSource>(prefix: \"ds_\") makes 'gauge.ds_<name>' of every dynamic entity.";
+
+            FluentActions.Invoking(() => BootstrapHost.Build<NoPrefixGaugeStartup>(null, environment)).Should().Throw<InvalidOperationException>().WithMessage(nameof(NoPrefixGaugeStartup) + told);
+            FluentActions.Invoking(() => BootstrapHost.Build<EmptyPrefixGaugeStartup>(null, environment)).Should().Throw<InvalidOperationException>().WithMessage(nameof(EmptyPrefixGaugeStartup) + told);
+
+            // The check a service runs in its tests says it before a host does.
+            FluentActions.Invoking(() => OxSchemaCheck.Build<NoPrefixGaugeStartup>()).Should().Throw<InvalidOperationException>().WithMessage(nameof(NoPrefixGaugeStartup) + told);
+        }
+
+        [Fact]
+        public void AServiceWhosePrefixIsNone_DoesNotStart_AndIsToldWhatAPrefixIs()
+        {
+            const string told =
+                ": a prefix is a lower-case letter followed by lower-case letters, digits and '_', at most 16 characters. "
+                + "Name one with the source in ConfigureDynamicEntities, for example entities.UseSource<GaugeSource>(prefix: \"ds_\"), which makes 'gauge.ds_<name>' of every dynamic entity.";
+
+            FluentActions.Invoking(() => BootstrapHost.Build<CapitalPrefixGaugeStartup>()).Should().Throw<InvalidOperationException>()
+                .WithMessage("'Rt_' cannot be the name prefix of the dynamic entities of CapitalPrefixGaugeStartup" + told);
+            FluentActions.Invoking(() => BootstrapHost.Build<LongPrefixGaugeStartup>()).Should().Throw<InvalidOperationException>()
+                .WithMessage("'rt_45678901234567' cannot be the name prefix of the dynamic entities of LongPrefixGaugeStartup" + told);
+            FluentActions.Invoking(() => OxSchemaCheck.Build<CapitalPrefixGaugeStartup>()).Should().Throw<InvalidOperationException>().WithMessage("'Rt_' cannot be the name prefix*");
+
+            // Sixteen characters are a prefix.
+            using var longest = BootstrapHost.Build<LongestPrefixGaugeStartup>();
+
+            longest.Services.GetRequiredService<DynamicEntityModels>().Prefix.Should().Be("rt_4567890123456");
+        }
+
+        [Fact]
+        public async Task AServiceThatDeclaresAnEntityWhereItsDynamicOnesAreNamed_DoesNotStart()
+        {
+            const string told =
+                "PrefixedOwnEntityGaugeStartup declares 'gauge.rt_gate' in code, and 'gauge.rt_' is what the id of every dynamic entity of the service starts with "
+                + "(the prefix 'rt_' it names in ConfigureDynamicEntities): an id that starts so is a dynamic entity's and never one the service declares. "
+                + "Rename the entity in [OxQLType], or name another prefix in entities.UseSource<GaugeSource>(prefix: …).";
+
+            FluentActions.Invoking(() => BootstrapHost.Build<PrefixedOwnEntityGaugeStartup>()).Should().Throw<InvalidOperationException>().WithMessage(told);
+            FluentActions.Invoking(() => OxSchemaCheck.Build<PrefixedOwnEntityGaugeStartup>()).Should().Throw<InvalidOperationException>().WithMessage(told);
+
+            // The same name under another namespace is no dynamic entity's: the package and the engine both let the host start.
+            using var host = await StartWithTheEngineAsync<PrefixedElsewhereGaugeStartup>(new GaugeDefinitions());
+
+            FluentActions.Invoking(() => host.Services.GetRequiredService<DynamicEntityModels>().Verify()).Should().NotThrow();
+            host.Services.GetRequiredService<OxSchemaRegistry>().Document.Types.Keys.Should().Contain("basin.rt_lock");
+        }
+
+        [Fact]
+        public async Task AServiceThatRetiredAnIdWhereItsDynamicEntitiesAreNamed_DoesNotStart()
+        {
+            // A retired id still resolves to the entity that had it, so it is the service's own like a current one.
+            const string told =
+                "PrefixedRetiredIdGaugeStartup retires 'gauge.rt_post' in ConfigureOxSchema, and 'gauge.rt_' is what the id of every dynamic entity of the service starts with "
+                + "(the prefix 'rt_' it names in ConfigureDynamicEntities): a retired id still resolves to the entity that had it, so an id that starts so could be either. "
+                + "Name another prefix in entities.UseSource<GaugeSource>(prefix: …).";
+
+            FluentActions.Invoking(() => OxSchemaCheck.Build<PrefixedRetiredIdGaugeStartup>()).Should().Throw<InvalidOperationException>().WithMessage(told);
+
+            await FluentActions.Awaiting(() => StartWithTheEngineAsync<PrefixedRetiredIdGaugeStartup>(new GaugeDefinitions())).Should().ThrowAsync<InvalidOperationException>().WithMessage(told);
+        }
+
+        [Fact]
+        public void TheBuilder_NamesAnEntityWithThePrefix_AndTheEngineLeavesOutAnIdWrittenWithoutIt()
+        {
+            var model = OxSchemaCheck.Build<GaugeStartup>().Registry.Model;
+            var set = new DynamicEntitySetBuilder("gauge", "rt_");
+
+            set.Namespace.Should().Be("gauge");
+            set.Prefix.Should().Be("rt_");
+
+            // A service hands over the name it keeps, and reads the id where it needs it.
+            set.IdOf("reading").Should().Be("gauge.rt_reading");
+            set.Entity("reading", "gauge_readings").Id.Should().Be("gauge.rt_reading");
+
+            // The prefix is put before the name whatever the name is: the builder does not guess whether a name has it already.
+            set.IdOf("rt_alarm").Should().Be("gauge.rt_rt_alarm");
+
+            // A whole id is taken as it is written: with the prefix it is an entity, without it the engine leaves it out.
+            set.EntityWithId("gauge.rt_alarm", "gauge_alarms").Id.Should().Be("gauge.rt_alarm");
+            set.EntityWithId("gauge.inspection", "gauge_inspections");
+            set.EntityWithId("gauge.rt_", "gauge_nothing");
+
+            FluentActions.Invoking(() => set.EntityWithId("gauge.rt_reading", "elsewhere")).Should().Throw<ArgumentException>().WithMessage("*'gauge.rt_reading'*");
+
+            var composition = DynamicEntityComposer.Compose(model, set.Build(), new DynamicEntityOptions { Namespace = "gauge", Prefix = "rt_" });
+
+            composition.Entities.Should().Equal("gauge.rt_alarm", "gauge.rt_reading");
+            composition.Findings.Select(finding => (finding.Code, finding.Target, finding.Detail)).Should().BeEquivalentTo(
+            [
+                (global::OxQL.Model.BuildCodes.DynamicEntityPrefixMissing, "gauge.inspection", (string?)"rt_"),
+                (global::OxQL.Model.BuildCodes.DynamicEntityPrefixMissing, "gauge.rt_", (string?)"rt_"),
+            ]);
+
+            // A namespace or a prefix that is none is a mistake of the code, and is said where it is written.
+            FluentActions.Invoking(() => new DynamicEntitySetBuilder("Gauge", "rt_")).Should().Throw<ArgumentException>().WithMessage("'Gauge' cannot be the namespace of dynamic entities*");
+            FluentActions.Invoking(() => new DynamicEntitySetBuilder("gauge", null!)).Should().Throw<ArgumentException>().WithMessage("*cannot be the name prefix of dynamic entities*");
+            FluentActions.Invoking(() => new DynamicEntitySetBuilder("gauge", "")).Should().Throw<ArgumentException>().WithMessage("*cannot be the name prefix of dynamic entities*");
+            FluentActions.Invoking(() => new DynamicEntitySetBuilder("gauge", "Rt_")).Should().Throw<ArgumentException>().WithMessage("'Rt_' cannot be the name prefix of dynamic entities*");
+            FluentActions.Invoking(() => new DynamicEntitySetBuilder("gauge", "rt_45678901234567")).Should().Throw<ArgumentException>().WithMessage("*at most 16 characters*");
+        }
+
+        [Fact]
         public void TheSchemaCheck_BuildsTheDocumentWithTheMember()
         {
             var result = OxSchemaCheck.Build<GaugeStartup>();
 
-            result.Document.DynamicEntities!.Namespace.Should().Be("gauge");
+            result.Document.DynamicEntities.Should().Be(new OxSchemaDynamicEntities { Namespace = "gauge", Prefix = GaugeDefinitions.Prefix });
             OxSchemaCheck.Build<ParcelStartup>().Document.DynamicEntities.Should().BeNull();
         }
 
@@ -669,25 +797,25 @@ namespace Simplic.OxS.Server.Hosting.Test
         public void TheBuilder_WritesASetTheEngineAcceptsWhole_AndRefusesAnEntryTwice()
         {
             var model = OxSchemaCheck.Build<GaugeStartup>().Registry.Model;
-            var composition = DynamicEntityComposer.Compose(model, GaugeDefinitions.Readings(), new DynamicEntityOptions { Namespace = "gauge" });
+            var composition = DynamicEntityComposer.Compose(model, GaugeDefinitions.Readings(), new DynamicEntityOptions { Namespace = "gauge", Prefix = GaugeDefinitions.Prefix });
 
             composition.Findings.Should().BeEmpty();
-            composition.Entities.Should().Equal("gauge.reading");
+            composition.Entities.Should().Equal("gauge.rt_reading");
 
-            var set = new DynamicEntitySetBuilder("gauge");
+            var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
             set.Entity("reading", "gauge_readings");
             set.Type("position");
 
-            FluentActions.Invoking(() => set.Entity("reading", "elsewhere")).Should().Throw<ArgumentException>().WithMessage("*'gauge.reading'*");
+            FluentActions.Invoking(() => set.Entity("reading", "elsewhere")).Should().Throw<ArgumentException>().WithMessage("*'gauge.rt_reading'*");
             FluentActions.Invoking(() => set.Type("position")).Should().Throw<ArgumentException>().WithMessage("*'t_position'*");
 
             // What the builder does not judge, the engine names: the entry is left out with a finding.
-            var odd = new DynamicEntitySetBuilder("gauge");
+            var odd = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
             odd.Entity("reading", "gauge_readings").Member("span", global::OxQL.Model.Kind.TimeSpan);
 
-            DynamicEntityComposer.Compose(model, odd.Build(), new DynamicEntityOptions { Namespace = "gauge" })
+            DynamicEntityComposer.Compose(model, odd.Build(), new DynamicEntityOptions { Namespace = "gauge", Prefix = GaugeDefinitions.Prefix })
                 .Findings.Should().ContainSingle().Which.Code.Should().Be(global::OxQL.Model.BuildCodes.DynamicKindUnsupported);
         }
 
@@ -695,7 +823,7 @@ namespace Simplic.OxS.Server.Hosting.Test
         public void TheBuilder_MarksAMemberDeprecated_AndTheEngineTellsAReader()
         {
             var model = OxSchemaCheck.Build<GaugeStartup>().Registry.Model;
-            var set = new DynamicEntitySetBuilder("gauge");
+            var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
             var written = set.Type("written").Member("at", global::OxQL.Model.Kind.DateTime, storageName: "at");
 
@@ -704,7 +832,7 @@ namespace Simplic.OxS.Server.Hosting.Test
                 .Member("height", global::OxQL.Model.Kind.Decimal, deprecated: new OxSchemaDeprecation { ReplacedBy = "level", Note = "Renamed." })
                 .Object("written", written, storageName: "_meta");
 
-            var composition = DynamicEntityComposer.Compose(model, set.Build(), new DynamicEntityOptions { Namespace = "gauge" });
+            var composition = DynamicEntityComposer.Compose(model, set.Build(), new DynamicEntityOptions { Namespace = "gauge", Prefix = GaugeDefinitions.Prefix });
 
             composition.Findings.Should().BeEmpty();
             composition.Types.Should().Contain("\"deprecated\":{\"replacedBy\":\"level\",\"note\":\"Renamed.\"}");
@@ -781,7 +909,7 @@ namespace Simplic.OxS.Server.Hosting.Test
         {
             static DynamicEntitySet Set(string storedAs = "level_cm", bool reversed = false, string collection = "gauge_readings", string? database = null)
             {
-                var set = new DynamicEntitySetBuilder("gauge");
+                var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
                 var entity = set.Entity("reading", collection, database: database);
 
                 if (reversed)
@@ -880,7 +1008,7 @@ namespace Simplic.OxS.Server.Hosting.Test
         public async Task ASetTheEngineRefusesWhole_IsAnsweredAsNoEntities_AndTheInstanceLogsWhy()
         {
             // An id that is no id of the namespace: the only entity of the set is left out.
-            var odd = new DynamicEntitySetBuilder("gauge");
+            var odd = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
             odd.Entity("Reading", "gauge_readings");
 
@@ -912,7 +1040,7 @@ namespace Simplic.OxS.Server.Hosting.Test
         {
             static DynamicEntitySet Two()
             {
-                var set = new DynamicEntitySetBuilder("gauge");
+                var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
                 set.Entity("a", "gauge_a").Member("one", Kind.String);
                 set.Entity("b", "gauge_b").Member("one", Kind.String).Member("two", Kind.String);
@@ -928,18 +1056,18 @@ namespace Simplic.OxS.Server.Hosting.Test
                 return [.. JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key)];
             }
 
-            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Two()))).Should().Equal("gauge.a", "gauge.b");
+            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Two()))).Should().Equal("gauge.rt_a", "gauge.rt_b");
 
             // The entities past the limit, in the order of their ids, are left out.
-            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Two()), ("OxQL:Dynamic:MaxEntities", "1"))).Should().Equal("gauge.a");
+            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Two()), ("OxQL:Dynamic:MaxEntities", "1"))).Should().Equal("gauge.rt_a");
 
-            // gauge.a has three paths (id, organizationId, one), gauge.b four.
-            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Two()), ("OxQL:Dynamic:MaxPaths", "3"))).Should().Equal("gauge.a");
+            // gauge.rt_a has three paths (id, organizationId, one), gauge.rt_b four.
+            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Two()), ("OxQL:Dynamic:MaxPaths", "3"))).Should().Equal("gauge.rt_a");
 
             // The limit counts the entities that are accepted: one that is left out for its paths takes no place.
             static DynamicEntitySet Three()
             {
-                var set = new DynamicEntitySetBuilder("gauge");
+                var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
                 set.Entity("a", "gauge_a").Member("one", Kind.String).Member("two", Kind.String);
                 set.Entity("b", "gauge_b").Member("one", Kind.String);
@@ -949,7 +1077,7 @@ namespace Simplic.OxS.Server.Hosting.Test
                 return set.Build();
             }
 
-            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Three()), ("OxQL:Dynamic:MaxPaths", "3"), ("OxQL:Dynamic:MaxEntities", "2"))).Should().Equal("gauge.b", "gauge.c");
+            (await ListedAsync(new GaugeDefinitions().Define(Callers.Organisation, "v1", Three()), ("OxQL:Dynamic:MaxPaths", "3"), ("OxQL:Dynamic:MaxEntities", "2"))).Should().Equal("gauge.rt_b", "gauge.rt_c");
 
             // One organisation kept: the first is composed again after the second was read.
             var kept = new GaugeDefinitions().Define(Callers.Organisation, "v1", Two()).Define(Other, "v1", Two());
@@ -988,12 +1116,12 @@ namespace Simplic.OxS.Server.Hosting.Test
             }
 
             // A dynamic entity: the revision of the route, and the type reference names it.
-            var dynamic = await ExplainAsync("gauge.reading");
+            var dynamic = await ExplainAsync("gauge.rt_reading");
 
             dynamic["valid"]!.GetValue<bool>().Should().BeTrue();
             dynamic["revision"]!["entities"]!.ToJsonString().Should().Be($$"""{"{{announced}}":"{{published}}"}""");
-            dynamic["types"]!["t:gauge.reading"]!["entitiesRevision"]!.GetValue<string>().Should().Be(published);
-            dynamic["types"]!["t:gauge.reading"]!.AsObject().ContainsKey("schemaRevision").Should().BeFalse();
+            dynamic["types"]!["t:gauge.rt_reading"]!["entitiesRevision"]!.GetValue<string>().Should().Be(published);
+            dynamic["types"]!["t:gauge.rt_reading"]!.AsObject().ContainsKey("schemaRevision").Should().BeFalse();
 
             // An entity of the service's own, for the same organisation: the same member, and its reference names the document.
             var declared = await ExplainAsync("gauge.station");
@@ -1009,7 +1137,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             // The set changes: the next explain names the new revision, which is the route's.
             definitions.Define(Callers.Organisation, "v2", GaugeDefinitions.Readings(withNote: true));
 
-            var changed = (await ExplainAsync("gauge.reading"))["revision"]!["entities"]![announced]!.GetValue<string>();
+            var changed = (await ExplainAsync("gauge.rt_reading"))["revision"]!["entities"]![announced]!.GetValue<string>();
 
             changed.Should().NotBe(published).And.Be((await ReadAsync(client)).Revision);
         }
@@ -1017,13 +1145,13 @@ namespace Simplic.OxS.Server.Hosting.Test
         [Fact]
         public async Task WithAbac_TheEngineRefusesADynamicEntityNoRuleAllows_AndAsksForTheOthers()
         {
-            var set = new DynamicEntitySetBuilder("gauge");
+            var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
             set.Entity("reading", "gauge_readings").Member("level", Kind.Decimal);
             set.Entity("alarm", "gauge_alarms").Member("level", Kind.Decimal);
 
             var definitions = new GaugeDefinitions().Define(Callers.Organisation, "v1", set.Build()).Define(Other, "v1", set.Build());
-            var policy = new GivenPolicy(Callers.Organisation, "oxs:gauge.reading:read");
+            var policy = new GivenPolicy(Callers.Organisation, "oxs:gauge.rt_reading:read");
 
             using var host = await StartWithTheEngineAsync<GaugeStartup>(definitions, services =>
             {
@@ -1035,24 +1163,24 @@ namespace Simplic.OxS.Server.Hosting.Test
             using var client = host.GetTestClient();
 
             // The route lists both to every user of the organisation, as the document lists every entity.
-            JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.alarm", "gauge.reading");
+            JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.rt_alarm", "gauge.rt_reading");
 
-            // No allow rule matches oxs:gauge.alarm:read.
-            using var denied = await client.SendAsync(Ask("query", "gauge.alarm"));
+            // No allow rule matches oxs:gauge.rt_alarm:read.
+            using var denied = await client.SendAsync(Ask("query", "gauge.rt_alarm"));
 
             var refusal = await denied.Content.ReadAsStringAsync();
 
             denied.StatusCode.Should().Be(HttpStatusCode.Forbidden, refusal);
-            refusal.Should().Contain("ACCESS_DENIED").And.Contain("gauge.alarm");
+            refusal.Should().Contain("ACCESS_DENIED").And.Contain("gauge.rt_alarm");
 
-            // oxs:gauge.reading:read is allowed: the engine goes on to the rows, which no database answers here.
-            using var allowed = await client.SendAsync(Ask("query", "gauge.reading"));
+            // oxs:gauge.rt_reading:read is allowed: the engine goes on to the rows, which no database answers here.
+            using var allowed = await client.SendAsync(Ask("query", "gauge.rt_reading"));
 
             allowed.StatusCode.Should().NotBe(HttpStatusCode.Forbidden);
             (await allowed.Content.ReadAsStringAsync()).Should().NotContain("ACCESS_DENIED");
 
             // An organisation without a policy is not restricted.
-            using var free = await client.SendAsync(Ask("query", "gauge.alarm", Other));
+            using var free = await client.SendAsync(Ask("query", "gauge.rt_alarm", Other));
 
             free.StatusCode.Should().NotBe(HttpStatusCode.Forbidden);
         }
@@ -1060,7 +1188,7 @@ namespace Simplic.OxS.Server.Hosting.Test
         [Fact]
         public async Task ADateMember_IsADayOfTheCalendar_FromTheBuilderThroughTheEngineToTheRoute()
         {
-            var set = new DynamicEntitySetBuilder("gauge");
+            var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
             set.Entity("inspection", "gauge_inspections")
                 .Member("day", Kind.Date, storageName: "inspected_on", nullable: false)
@@ -1068,7 +1196,7 @@ namespace Simplic.OxS.Server.Hosting.Test
                 .Array("holidays", Kind.Date);
 
             // The engine accepts what the builder writes of the kind, for a member and for the element of a list.
-            var composition = DynamicEntityComposer.Compose(OxSchemaCheck.Build<GaugeStartup>().Registry.Model, set.Build(), new DynamicEntityOptions { Namespace = "gauge" });
+            var composition = DynamicEntityComposer.Compose(OxSchemaCheck.Build<GaugeStartup>().Registry.Model, set.Build(), new DynamicEntityOptions { Namespace = "gauge", Prefix = GaugeDefinitions.Prefix });
 
             composition.Findings.Should().BeEmpty();
             composition.Types.Should()
@@ -1079,14 +1207,14 @@ namespace Simplic.OxS.Server.Hosting.Test
             using var client = host.GetTestClient();
 
             // The route publishes the kind in the format's own model.
-            var published = JsonSerializer.Deserialize<OxSchemaEntitySet>((await ReadAsync(client)).Body, OxSchemaJson.Canonical)!.Types["gauge.inspection"].Properties!;
+            var published = JsonSerializer.Deserialize<OxSchemaEntitySet>((await ReadAsync(client)).Body, OxSchemaJson.Canonical)!.Types["gauge.rt_inspection"].Properties!;
 
             published.Single(member => member.Name == "day").Kind.Should().Be("date");
             published.Single(member => member.Name == "holidays").Of!.Kind.Should().Be("date");
 
             async Task<JsonNode> ExplainAsync(string pipeline)
             {
-                using var answer = await client.SendAsync(Ask("explain", "gauge.inspection", pipeline: pipeline));
+                using var answer = await client.SendAsync(Ask("explain", "gauge.rt_inspection", pipeline: pipeline));
 
                 return JsonNode.Parse(await answer.Content.ReadAsStringAsync())!;
             }
@@ -1110,14 +1238,14 @@ namespace Simplic.OxS.Server.Hosting.Test
         public void AStorageNameOfTheCompilersOwn_IsRefusedByTheEngine_NotByTheBuilder()
         {
             // The engine keeps fields of its own under names that start with "__" while a pipeline runs.
-            var set = new DynamicEntitySetBuilder("gauge");
+            var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
             set.Entity("reading", "gauge_readings").Member("level", Kind.Decimal, storageName: "__level");
             set.Entity("alarm", "gauge_alarms").Member("level", Kind.Decimal, storageName: "_level");
 
-            var composition = DynamicEntityComposer.Compose(OxSchemaCheck.Build<GaugeStartup>().Registry.Model, set.Build(), new DynamicEntityOptions { Namespace = "gauge" });
+            var composition = DynamicEntityComposer.Compose(OxSchemaCheck.Build<GaugeStartup>().Registry.Model, set.Build(), new DynamicEntityOptions { Namespace = "gauge", Prefix = GaugeDefinitions.Prefix });
 
-            composition.Entities.Should().Equal("gauge.alarm");
+            composition.Entities.Should().Equal("gauge.rt_alarm");
             composition.Findings.Should().ContainSingle().Which.Code.Should().Be(global::OxQL.Model.BuildCodes.DynamicMemberInvalid);
         }
 
@@ -1129,7 +1257,7 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             using var host = await StartAsync<GaugeStartup>(definitions, engine: engine);
             using var client = host.GetTestClient();
-            using var answer = await client.SendAsync(Ask("batch", "gauge.reading", queries: 3));
+            using var answer = await client.SendAsync(Ask("batch", "gauge.rt_reading", queries: 3));
 
             answer.StatusCode.Should().Be(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync());
 
@@ -1139,7 +1267,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             engine.Contexts.Select(context => context.Dynamic).Distinct().Should().ContainSingle().Which.Should().NotBeNull();
 
             // And a query is one request.
-            using var single = await client.SendAsync(Ask("query", "gauge.reading"));
+            using var single = await client.SendAsync(Ask("query", "gauge.rt_reading"));
 
             definitions.Keys.Should().Be(2);
             definitions.Reads.Should().Be(1);
@@ -1179,8 +1307,8 @@ namespace Simplic.OxS.Server.Hosting.Test
 
                 return new DynamicEntitySet(document.RootElement.Clone(), new Dictionary<string, EntityStorage>
                 {
-                    ["gauge.reading"] = new EntityStorage("gauge_readings", null),
-                    ["gauge.alarm"] = new EntityStorage("gauge_alarms", null),
+                    ["gauge.rt_reading"] = new EntityStorage("gauge_readings", null),
+                    ["gauge.rt_alarm"] = new EntityStorage("gauge_alarms", null),
                 });
             }
 
@@ -1191,10 +1319,10 @@ namespace Simplic.OxS.Server.Hosting.Test
             var definitions = new GaugeDefinitions()
 
                 // Not an object of entries.
-                .Define(Callers.Organisation, "v1", Of("""["gauge.reading"]"""))
+                .Define(Callers.Organisation, "v1", Of("""["gauge.rt_reading"]"""))
 
                 // One entry holds a text that is none: half of a surrogate pair.
-                .Define(Other, "v1", Of($$$"""{"gauge.alarm":{"entity":true,{{{Members}}}},"gauge.reading":{"displayName":"\ud800","entity":true,{{{Members}}}}}"""));
+                .Define(Other, "v1", Of($$$"""{"gauge.rt_alarm":{"entity":true,{{{Members}}}},"gauge.rt_reading":{"displayName":"\ud800","entity":true,{{{Members}}}}}"""));
 
             var log = new CapturedLog();
             var engine = new ContextEngine();
@@ -1208,7 +1336,7 @@ namespace Simplic.OxS.Server.Hosting.Test
             whole.Revision.Should().Be(DynamicEntityDocument.NoTypesRevision);
             log.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(global::OxQL.Model.BuildCodes.DynamicSetUnreadable, StringComparison.Ordinal));
 
-            JsonNode.Parse((await ReadAsync(client, Other)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.alarm");
+            JsonNode.Parse((await ReadAsync(client, Other)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.rt_alarm");
 
             // The service's own entities answer for both organisations.
             foreach (var organisation in new[] { Callers.Organisation, Other })
@@ -1220,7 +1348,7 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             engine.Contexts.Should().HaveCount(2);
             engine.Contexts[0].Dynamic?.Entities.Should().BeNullOrEmpty();
-            engine.Contexts[1].Dynamic!.Entities.Should().Equal("gauge.alarm");
+            engine.Contexts[1].Dynamic!.Entities.Should().Equal("gauge.rt_alarm");
         }
 
         [Fact]
@@ -1228,7 +1356,7 @@ namespace Simplic.OxS.Server.Hosting.Test
         {
             static DynamicEntitySet Set(params string[] entities)
             {
-                var set = new DynamicEntitySetBuilder("gauge");
+                var set = new DynamicEntitySetBuilder("gauge", GaugeDefinitions.Prefix);
 
                 foreach (var entity in entities)
                     set.Entity(entity, "gauge_" + entity).Member("level", Kind.Decimal);
@@ -1248,17 +1376,22 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             var refused = models.Compose(Set("reading", "alarm", "weir"));
 
-            refused.Entities.Should().Equal("gauge.alarm", "gauge.reading");
+            refused.Entities.Should().Equal("gauge.rt_alarm", "gauge.rt_reading");
             refused.Findings.Should().ContainSingle().Which.Should().Match<BuildFinding>(finding =>
-                finding.Code == global::OxQL.Model.BuildCodes.DynamicLimitExceeded && finding.Target == "gauge.weir");
+                finding.Code == global::OxQL.Model.BuildCodes.DynamicLimitExceeded && finding.Target == "gauge.rt_weir");
 
-            // An id of the service's own model is taken, which only the host's model can say.
-            models.Compose(Set("station")).Findings.Should().ContainSingle().Which.Code.Should().Be(global::OxQL.Model.BuildCodes.DynamicIdTaken);
+            // The id of an entity the service declares in code, written out: it is without the prefix, as every id of the service's own is.
+            var own = new DynamicEntitySetBuilder(models);
+
+            own.EntityWithId("gauge.station", "gauge_stations");
+
+            models.Compose(own.Build()).Findings.Should().ContainSingle().Which.Should().Match<BuildFinding>(finding =>
+                finding.Code == global::OxQL.Model.BuildCodes.DynamicEntityPrefixMissing && finding.Target == "gauge.station");
 
             // Nothing was asked of the source and nothing is kept: the route answers what the source has.
             definitions.Keys.Should().Be(0);
             definitions.Reads.Should().Be(0);
-            JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.reading");
+            JsonNode.Parse((await ReadAsync(client)).Body)!["types"]!.AsObject().Select(type => type.Key).Should().Equal("gauge.rt_reading");
         }
     }
 }

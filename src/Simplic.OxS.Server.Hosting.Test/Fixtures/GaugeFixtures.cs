@@ -33,6 +33,9 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
     /// </summary>
     public sealed class GaugeDefinitions
     {
+        /// <summary>What the name of every dynamic entity of the gauge service starts with.</summary>
+        public const string Prefix = "rt_";
+
         private readonly ConcurrentDictionary<Guid, (string Key, DynamicEntitySet Set)> sets = new();
         private int reads;
         private int keys;
@@ -66,12 +69,13 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
         }
 
         /// <summary>
-        /// The readings an organisation defined, written with the package's builder: every kind a
-        /// dynamic entity has, an object, a list of scalars and a list of objects.
+        /// The readings an organisation defined (<c>gauge.rt_reading</c>), written with the
+        /// package's builder: every kind a dynamic entity has, an object, a list of scalars and a
+        /// list of objects.
         /// </summary>
         public static DynamicEntitySet Readings(string @namespace = "gauge", string collection = "gauge_readings", bool withNote = false)
         {
-            var set = new DynamicEntitySetBuilder(@namespace);
+            var set = new DynamicEntitySetBuilder(@namespace, Prefix);
 
             var position = set.Type("position", "Where a gauge stands.")
                 .Member("lat", Kind.Decimal, nullable: false)
@@ -121,7 +125,10 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
 
         protected override Type[] Controllers => [typeof(OxQLController), typeof(SchemaController)];
 
-        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) => entities.UseSource<GaugeSource>();
+        /// <summary>The prefix the service names with its source; a fixture that names none, or an odd one, overrides it.</summary>
+        protected virtual string? Prefix => GaugeDefinitions.Prefix;
+
+        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) => entities.UseSource<GaugeSource>(Prefix!);
     }
 
     /// <summary>
@@ -134,7 +141,7 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
 
         protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
         {
-            entities.UseSource<GaugeSource>();
+            entities.UseSource<GaugeSource>(Prefix!);
             entities.Namespace = "readings";
         }
     }
@@ -159,7 +166,7 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
     {
         protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
         {
-            entities.UseSource<GaugeSource>();
+            entities.UseSource<GaugeSource>(Prefix!);
             entities.Namespace = "gauge";
         }
     }
@@ -169,7 +176,7 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
     {
         protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
         {
-            entities.UseSource<GaugeSource>();
+            entities.UseSource<GaugeSource>(Prefix!);
             entities.Namespace = "readings";
         }
     }
@@ -198,7 +205,7 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
     {
         protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
         {
-            entities.UseSource<GaugeSource>();
+            entities.UseSource<GaugeSource>(Prefix!);
             entities.Namespace = "basin";
         }
     }
@@ -264,13 +271,13 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
 
         protected override Type[] Controllers => [typeof(OxQLController), typeof(SchemaController)];
 
-        protected override void RegisterServices(IServiceCollection services) => services.AddOxQLDynamicEntities<GaugeSource>("gauge");
+        protected override void RegisterServices(IServiceCollection services) => services.AddOxQLDynamicEntities<GaugeSource>("gauge", GaugeDefinitions.Prefix);
     }
 
     /// <summary>A service that registers one source with the query engine's own call and names another in the hook.</summary>
     public class TwiceRegisteredGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
     {
-        protected override void RegisterServices(IServiceCollection services) => services.AddOxQLDynamicEntities<OtherGaugeSource>("gauge");
+        protected override void RegisterServices(IServiceCollection services) => services.AddOxQLDynamicEntities<OtherGaugeSource>("gauge", GaugeDefinitions.Prefix);
     }
 
     /// <summary>A service that names its source in the hook and registers the same type itself as well.</summary>
@@ -305,7 +312,7 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
     /// <summary>A service whose source throws.</summary>
     public class FailingGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
     {
-        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) => entities.UseSource<FailingGaugeSource>();
+        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) => entities.UseSource<FailingGaugeSource>(GaugeDefinitions.Prefix);
     }
 
     /// <summary>A source whose store does not answer: the cache key is not named until the caller gives up.</summary>
@@ -329,6 +336,105 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
     /// <summary>A service whose source does not answer.</summary>
     public class StalledGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
     {
-        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) => entities.UseSource<StalledGaugeSource>();
+        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) => entities.UseSource<StalledGaugeSource>(GaugeDefinitions.Prefix);
+    }
+
+    /// <summary>A service that names its source and no prefix.</summary>
+    public class NoPrefixGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override string? Prefix => null;
+    }
+
+    /// <summary>A service that names its source and an empty prefix.</summary>
+    public class EmptyPrefixGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override string? Prefix => string.Empty;
+    }
+
+    /// <summary>A service whose prefix starts with a capital.</summary>
+    public class CapitalPrefixGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override string? Prefix => "Rt_";
+    }
+
+    /// <summary>A service whose prefix has a character more than a prefix may have.</summary>
+    public class LongPrefixGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override string? Prefix => "rt_45678901234567";
+    }
+
+    /// <summary>A service whose prefix is as long as a prefix may be.</summary>
+    public class LongestPrefixGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override string? Prefix => "rt_4567890123456";
+    }
+
+    /// <summary>An entity declared in code whose name starts with the prefix of the gauge service's dynamic entities.</summary>
+    [OxQLType("gauge.rt_gate", "gauge.rt_gate")]
+    public class Gate : IDocument<Guid>
+    {
+        public Guid Id { get; set; }
+
+        public Guid OrganizationId { get; set; }
+
+        public bool IsDeleted { get; set; }
+    }
+
+    /// <summary>A service that declares an entity in code where its dynamic entities are named.</summary>
+    public class PrefixedOwnEntityGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override Type[] EntityTypes => [typeof(Station), typeof(Gate)];
+    }
+
+    /// <summary>An entity declared in code under another namespace, whose name starts with the same prefix.</summary>
+    [OxQLType("basin.rt_lock", "basin.rt_lock")]
+    public class Lock : IDocument<Guid>
+    {
+        public Guid Id { get; set; }
+
+        public Guid OrganizationId { get; set; }
+
+        public bool IsDeleted { get; set; }
+    }
+
+    /// <summary>A service whose entity with the prefix is under another namespace than its dynamic ones.</summary>
+    public class PrefixedElsewhereGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override Type[] EntityTypes => [typeof(Station), typeof(Lock)];
+
+        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
+        {
+            entities.UseSource<GaugeSource>(Prefix!);
+            entities.Namespace = "gauge";
+        }
+    }
+
+    /// <summary>A service whose entity once had an id where its dynamic entities are named.</summary>
+    public class PrefixedRetiredIdGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override void ConfigureOxSchema(OxSchemaOptionsBuilder schema) => schema.RetireEntityId("gauge.station", "gauge.rt_post");
+    }
+
+    /// <summary>A source that builds its sets with the namespace and the prefix of the host, which it never writes out.</summary>
+    public sealed class HostNamedGaugeSource(global::OxQL.AspNetCore.Dynamic.DynamicEntityModels host) : IDynamicEntitySource
+    {
+        /// <inheritdoc/>
+        public ValueTask<string?> CacheKeyAsync(Guid organisation, CancellationToken cancellationToken) => ValueTask.FromResult<string?>("v1");
+
+        /// <inheritdoc/>
+        public ValueTask<DynamicEntitySet> ReadAsync(Guid organisation, CancellationToken cancellationToken)
+        {
+            var set = new DynamicEntitySetBuilder(host);
+
+            set.Entity("reading", "gauge_readings").Member("level", Kind.Decimal);
+
+            return ValueTask.FromResult(set.Build());
+        }
+    }
+
+    /// <summary>A service whose source reads the namespace and the prefix from the host.</summary>
+    public class HostNamedGaugeStartup(IConfiguration configuration, IWebHostEnvironment environment) : GaugeStartup(configuration, environment)
+    {
+        protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities) => entities.UseSource<HostNamedGaugeSource>("live_");
     }
 }

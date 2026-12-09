@@ -35,7 +35,7 @@ the tests in `src/Simplic.OxS.Server.Test/OxSchema/` and `src/Simplic.OxS.Server
     "maxOffset": 5000, "maxResolveStages": 8, "maxBatchQueries": 10, "maxLookupLimit": 100,
     "maxContinuedStages": 8, "maxFlattenDepth": 5, "maxReportPageSize": 5000
   },
-  "dynamicEntities": { "namespace": "vehicle" },   // absent unless the service has dynamic entities
+  "dynamicEntities": { "namespace": "vehicle", "prefix": "ds_" },   // absent unless the service has dynamic entities
   "diagnostics": [ … ],                 // absent unless the build was degraded
   "types": { "<type id>": { … } }       // one flat pool: entities and structural types
 }
@@ -48,7 +48,7 @@ the tests in `src/Simplic.OxS.Server.Test/OxSchema/` and `src/Simplic.OxS.Server
 | `api` | The two segments of the service's API base path, verbatim, the `v` included. The environment is not part of it; the origin is the caller's own. |
 | `revision` | `sha256:` plus the digest of this document's canonical form with the `revision` member absent. Stable across restarts; identical for identical content. |
 | `limits` | What a client can check a request against before sending it. Every value is the one the query engine enforces. The engine holds more limits than these - resolve chunking, the semi-join cap, the count cap - which a caller cannot act on in advance; `GET /oxql/health` publishes the whole set for diagnosis. Format 1.1 appends three: `maxContinuedStages` (how many stages a keyed fetch may continue at the service that owns its target), `maxFlattenDepth` (how many levels an unwind's `flatten` descends below the unwound element) and `maxReportPageSize` (the page size of a strict report request, one that names neither a cursor nor an offset; such a request may ask for the larger of this and `maxPageSize`). |
-| `dynamicEntities` | Present on a service that has dynamic entities, entities its users define at run time per organisation (section 1.16). `namespace` is the first segment of their ids, which is the first segment of the ids of the entities the service declares in code where it declares any (section 2.5). They are not in `types`: `GET /schema/entities` answers the calling organisation's. Absent on every other service, whose document and revision are therefore what they were before the member existed. |
+| `dynamicEntities` | Present on a service that has dynamic entities, entities its users define at run time per organisation (section 1.16). `namespace` is the first segment of their ids, which is the first segment of the ids of the entities the service declares in code where it declares any (section 2.5). `prefix` is what the name of every one of them starts with (`[a-z][a-z0-9_]*`, at most 16 characters): the id of a dynamic entity is `<namespace>.<prefix><rest>` with a rest that is not empty, and no entity in `types` has an id that starts with `<namespace>.<prefix>`, so an id says which of the two it names. Both members are always there. They are not in `types`: `GET /schema/entities` answers the calling organisation's. Absent on every other service, whose document and revision are therefore what they were before the member existed. |
 | `diagnostics` | What the build could not describe. Absent on a clean build. |
 | `types` | The type pool, keyed by type id, sorted ordinally. |
 
@@ -545,7 +545,8 @@ reference on such a member at all. Consumers:
 | a service's generated OxQL module | Regenerated against 1.1, it may type former `unknown` members as objects and former subclass members as optional. The frontend's generator check and type check catch every call site this touches when the module is regenerated. |
 | the revision | Every service's revision changes with the upgrade, since `schemaVersion` and the new limits are inside it; clients that cached the document by entity tag fetch it once again. Descriptions are inside the revision too, so editing a doc comment changes it. The limits are the engine's values, so an engine that changes a default changes the revision of every service that takes it, without a change to any model: with OxQL 2.1, `maxGroupFields` 20 → 40 (and against the published 2.0 engine `maxResolveStages` 2 → 8); a host that configures the limit publishes its own value. The engine's README lists them under *Upgrading to 2.1*. |
 
-`dynamicEntities` joined format 1.1 without a version bump. Only a service that has dynamic
+`dynamicEntities` joined format 1.1 without a version bump, with both of its members
+(`namespace` and `prefix`): neither was published without the other. Only a service that has dynamic
 entities writes the member, so the document and the revision of every other service are byte for
 byte what they were, and a reader that does not know the member ignores it, as the rule above
 asks of it. A bump would have changed the revision of every service for a member almost none of
@@ -576,8 +577,8 @@ scoped to the caller's organisation the same way. Contract 1 does not see a dyna
 
 Dynamic entities differ per organisation, so they are not in the document, whose `types` and
 `revision` stay the same for every organisation. The document says only that the service has
-them (`dynamicEntities.namespace`, section 1.1). The calling organisation's are answered by a
-route of their own:
+them and what their ids start with (`dynamicEntities`, section 1.1). The calling organisation's
+are answered by a route of their own:
 
 ```
 GET /schema/entities        authenticated; 403 for a caller without an organisation
@@ -588,7 +589,7 @@ GET /schema/entities        authenticated; 403 for a caller without an organisat
   "schemaVersion": "1.1",
   "revision": "sha256:…",                      // the digest of the value of "types" as it is served
   "types": {
-    "analytics.kpi_daily": {                    // <namespace>.<entity>
+    "analytics.ds_kpi_daily": {                 // <namespace>.<prefix><rest>
       "displayName": "Daily KPI",
       "entity": true, "aliases": [], "key": ["id"], "display": "name", "extendable": false,
       "queryable": true, "notFilterable": [], "notSortable": [], "items": [],
@@ -650,7 +651,7 @@ closed: a member of the format that is not named here leaves the entry out (sect
 
 | | rule |
 |---|---|
-| ids | An entity id is `<namespace>.<entity>`, every segment `[a-z][a-z0-9_]*`, and is no id, retired id or pool id of the service's own model. A structural type is `t_<name>` and is not in the service's pool. An entity holds structural types of its own set only, and no type holds itself. |
+| ids | An entity id is `<namespace>.<prefix><rest>`, every segment `[a-z][a-z0-9_]*`: it is under the service's namespace, and its name (the segment after the namespace) starts with the service's prefix and goes on after it. The document announces both (`dynamicEntities`, section 1.1). An entry named without the prefix is left out (`dynamic-entity-prefix-missing`) whatever else it says, so no dynamic entity is ever taken for one the service declares in code. A structural type is `t_<name>`, carries no prefix and is not in the service's pool. An entity holds structural types of its own set only, and no type holds itself. |
 | entity entry | `"entity": true`, `properties`, optionally `displayName` and `description`. What follows from the members (`aliases`, `key`, `display`, `extendable`, `queryable`, `notFilterable`, `notSortable`, `items`) it may state as it follows: `display` is the first of `name`, `matchCode` and `number` that is a string member of the entity and is absent where none is, `extendable` is `false`, the lists are empty. An entry that states one of them otherwise is left out. |
 | structural entry | `properties`, optionally `description`. |
 | property | `name` (`[a-z][a-zA-Z0-9_]*`, once per entry), `storageName` (once per entry, without `.`, `$`, `*` and `#`, and not starting with `__`: the engine keeps fields of its own under such names on a row while a pipeline runs), `kind` and `nullable` are required when a set is handed to the engine; `displayName`, `description`, `constraints` (`maxLength` on a string, `min`, `max`, `pattern`) and `deprecated` (`since`, `replacedBy`, `note`) are optional. A name and a text are text: an escape that is half of a surrogate pair leaves out the entry it stands in. |
@@ -676,30 +677,47 @@ every user of it, as the document lists every entity of the service. Reading row
 service's access control like every other entity:
 
 - Without ABAC every user of the organisation reads every dynamic entity of the organisation.
-- With ABAC the engine asks for the action `oxs:<entity id>:read` (`oxs:analytics.kpi_daily:read`).
-  An organisation without a policy is not restricted. An organisation with a policy reads a
-  dynamic entity only where an allow rule matches that action; without one the query is answered
-  403 (`ACCESS_DENIED`). The policy compiler compiles a rule only for an action its catalog
-  knows, exactly or by a wildcard entry, so a service with dynamic entities needs such an entry
-  for its namespace there.
-- The ids are made at run time, so a rule can name a dynamic entity that does not exist yet only
-  by prefix, and the one prefix the matcher has is the trailing `*`: `oxs:analytics.*` matches
-  every action that starts with `oxs:analytics.`. **That rule is not a read-only grant.** It
-  allows `oxs:analytics.kpi_daily:read`, and with it every other action under the namespace: the
-  read of every entity the service declares in code, and their write actions
-  (`oxs:analytics.data_structure:write`). A rule that names an entity in full
-  (`oxs:analytics.kpi_daily:read`) grants the read of that entity and nothing else, and can be
-  written once the entity exists.
-- **Open:** a read-only grant for all dynamic entities of a namespace, present and future, cannot
-  be expressed with the matcher as it is. Whoever writes `oxs:<namespace>.*` into a policy grants
-  the writes of the namespace with it.
+- With ABAC the engine asks for the action `oxs:<entity id>:read`
+  (`oxs:analytics.ds_kpi_daily:read`). An organisation without a policy is not restricted. An
+  organisation with a policy reads a dynamic entity only where an allow rule matches that action;
+  without one the query is answered 403 (`ACCESS_DENIED`).
+- **The rule for the dynamic entities of a service is `oxs:<namespace>.<prefix>*`**
+  (`oxs:analytics.ds_*`). The ids are made at run time, so a rule can name a dynamic entity that
+  does not exist yet only by what its id starts with, and the matcher reads a trailing `*` as
+  exactly that. Every dynamic entity of the service has an id that starts with
+  `<namespace>.<prefix>`, so the rule matches the read of each of them, the ones defined later
+  included. No entity the service declares in code has such an id (a service that declares one,
+  or retired one, does not start, section 2.5), so the rule matches no action made of the id of
+  one of them: neither `oxs:analytics.data_structure:read` nor
+  `oxs:analytics.data_structure:write`.
+- The rule is a prefix and names no verb: it matches every action that starts with
+  `oxs:analytics.ds_`. The package asks for one action of a dynamic entity, its read, and writes
+  none through it, so the rule grants reads. The actions of a repository (`AbacReadAction`) and of
+  an endpoint (`[AbacWrite]`) are texts a service writes in its code and are not checked against
+  the prefix: one that starts with `oxs:analytics.ds_` would be granted with the dynamic
+  entities, so a service names none of its own actions that way.
+- `oxs:<namespace>.*` (`oxs:analytics.*`) is the wider rule and no read-only grant: it allows
+  every action under the namespace, the reads of the entities the service declares in code and
+  their writes included. A rule that names an entity in full
+  (`oxs:analytics.ds_kpi_daily:read`) grants the read of that entity and nothing else, and can
+  be written once the entity exists. A deny rule for the prefix closes the dynamic entities
+  under a wider allow rule and leaves the declared ones open.
+- The identity service checks the actions of a rule when a policy is saved and compiled, against
+  its action catalog where it has one (`Abac:CompileContract:ActionCatalog`; an empty catalog
+  checks no action). A rule that ends in `*` is accepted where at least one action of the catalog
+  starts with what stands before the `*`, and an action written in full only where the catalog
+  lists it. An identity service with a catalog therefore needs one entry that starts with
+  `oxs:<namespace>.<prefix>` for the rule above (the entry `oxs:analytics.ds_*` serves), and it
+  accepts a rule for a single dynamic entity only where the catalog lists that action.
 - A service that restricts the rules it keeps (`Abac:Sync:ActionPrefixes`; without the setting
   every rule is kept) keeps a rule only where one of its action patterns can match an action
-  under one of the listed prefixes. A service whose listed prefixes do not cover the namespace
-  of its dynamic entities (`oxs:data-analytics.` on a service whose name is `data-analytics` and
-  whose entities are under `analytics`) drops the rule `oxs:analytics.*` when it reads the
-  policy, and every dynamic entity is denied to an organisation that has a policy. Such a
-  service lists the namespace prefix as well (`oxs:analytics.`).
+  under one of the listed prefixes. The rule `oxs:analytics.ds_*` is kept by the entry that
+  keeps the rules of the service's own entities (`oxs:analytics.`), or by one of its own
+  (`oxs:analytics.ds_`). A service whose listed prefixes do not cover the namespace
+  (`oxs:data-analytics.` on a service whose name is `data-analytics` and whose entities are
+  under `analytics`) drops the rule when it reads the policy, and every dynamic entity is denied
+  to an organisation that has a policy. Such a service lists the namespace prefix as well
+  (`oxs:analytics.`).
 
 ---
 
@@ -880,12 +898,13 @@ service `vehicle`; a reference that names it is sent to `InternalHosts:vehicle`,
 ### 2.5 Dynamic entities
 
 A service whose users define entities at run time (section 1.16) names the source that reads
-them, in `Startup`:
+them and the prefix of their names, in `Startup`:
 
 ```csharp
 protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder entities)
 {
-    entities.UseSource<DataStructureEntitySource>();
+    // "ds_" is the prefix: what the name of every dynamic entity starts with (analytics.ds_trip_cost).
+    entities.UseSource<DataStructureEntitySource>(prefix: "ds_");
 
     // Only on a service that declares no entity of its own in code and whose name in lower case
     // is not the first segment of the ids:
@@ -895,10 +914,11 @@ protected override void ConfigureDynamicEntities(DynamicEntityOptionsBuilder ent
 
 That is the whole registration, and the only one. The package registers the source with the
 request's lifetime (one instance per request, created from the request's services), hands the
-namespace to the query engine, writes `dynamicEntities` into the document, maps
-`GET /schema/entities` and logs one line at start (`OxQL dynamic entities: namespace …`). A
-service that names no source has none of it, and no other option announces or hides it:
-`OxSchemaOptionsBuilder.DynamicEntityNamespace` is read-only for a service.
+namespace and the prefix to the query engine, writes both into the document (`dynamicEntities`),
+maps `GET /schema/entities` and logs one line at start
+(`OxQL dynamic entities: namespace …, name prefix …`). A service that names no source has none
+of it, and no other option announces or hides it: `OxSchemaOptionsBuilder.DynamicEntities` is
+read-only for a service.
 
 - **The hook is the one place.** A service that registers an `IDynamicEntitySource` or the
   engine's `DynamicEntityModels` itself, or calls the engine's `services.AddOxQLDynamicEntities`,
@@ -917,9 +937,25 @@ service that names no source has none of it, and no other option announces or hi
   set (a service whose own entities are all under another namespace than the registered one);
   the message of this package comes first and names the hook.
 - A namespace that is no id segment (`[a-z][a-z0-9_]*`) stops the start, in any environment.
-- `OxSchemaCheck.Build<Startup>()` (section 3.5) throws for a namespace a host would not start
-  with, so the schema test of a service says it before a host does. A registration beside the
-  hook is found where the services are registered, which is when a host starts.
+- **The prefix is required.** The id of a dynamic entity is `<namespace>.<prefix><rest>`
+  (`analytics.ds_trip_cost`), and the prefix is what keeps it from ever being the id of an entity
+  the service declares in code. It is `[a-z][a-z0-9_]*`, at most 16 characters, and applies to
+  the segment right after the namespace. A service that names a source without a prefix (`null`,
+  empty) or with one outside that grammar does not start, in any environment, and the message
+  says what to write (`entities.UseSource<…>(prefix: "ds_")`).
+- **No entity the service declares in code is named with the prefix.** A service that declares
+  an entity under the namespace of its dynamic entities whose name starts with the prefix
+  (`[OxQLType("analytics.ds_archive", …)]`), or retires such an id in `ConfigureOxSchema`
+  (`RetireEntityId`), does not start; the message names the ids. An entity under another
+  namespace is not looked at: the same name there is no dynamic entity's. The engine refuses the
+  same service itself; the message of this package comes first and names the hooks.
+- **The prefix stays.** It is part of every id, and an id is stored in whatever was configured
+  against the entity (a grid, a report, a policy rule): another prefix renames every dynamic
+  entity of the service at once.
+- `OxSchemaCheck.Build<Startup>()` (section 3.5) throws for a namespace, a prefix or an entity a
+  host would not start with, so the schema test of a service says it before a host does. A
+  registration beside the hook is found where the services are registered, which is when a host
+  starts.
 
 The source implements `IDynamicEntitySource` (`OxQL.Model.Dynamic`):
 
@@ -962,26 +998,48 @@ read is never dropped), and requests that arrive together read a set once.
   definition stores: a position, or the member name.
 
 `DynamicEntitySetBuilder` (`Simplic.OxS.Server.OxSchema`) writes a set from the records of the
-document. It writes every member with its storage name and with whether it can be null, and
-gives every entity its key and its scope:
+document. It writes every member with its storage name and with whether it can be null, gives
+every entity its key and its scope, and makes its id: the service hands over the name it keeps of
+a definition, and the builder puts the namespace and the prefix before it.
 
 ```csharp
-public async ValueTask<DynamicEntitySet> ReadAsync(Guid organisation, CancellationToken ct)
+// DynamicEntityModels is the singleton the hook registered: it knows the namespace and the prefix.
+public sealed class DataStructureEntitySource(DynamicEntityModels host, IDataStructures structures) : IDynamicEntitySource
 {
-    var set = new DynamicEntitySetBuilder("analytics");
-
-    foreach (var structure in await structures.ForOrganisationAsync(organisation, ct))
+    public async ValueTask<DynamicEntitySet> ReadAsync(Guid organisation, CancellationToken ct)
     {
-        // id (guid, stored as _id) and organizationId (guid, stored as OrganizationId) are added here.
-        var entity = set.Entity(structure.EntityKey, structure.Collection, displayName: structure.Name);
+        var set = new DynamicEntitySetBuilder(host);   // or: new DynamicEntitySetBuilder("analytics", "ds_")
 
-        foreach (var field in structure.Fields)
-            entity.Member(field.Key, KindOf(field), storageName: field.StoredAs, nullable: true, displayName: field.Label);
+        foreach (var structure in await structures.ForOrganisationAsync(organisation, ct))
+        {
+            // "trip_cost" becomes analytics.ds_trip_cost. id (guid, stored as _id) and
+            // organizationId (guid, stored as OrganizationId) are added here.
+            var entity = set.Entity(structure.EntityKey, structure.Collection, displayName: structure.Name);
+
+            foreach (var field in structure.Fields)
+                entity.Member(field.Key, KindOf(field), storageName: field.StoredAs, nullable: true, displayName: field.Label);
+        }
+
+        return set.Build();
     }
 
-    return set.Build();
+    // CacheKeyAsync: see the table above.
 }
 ```
+
+- `Entity(name, collection, …)` adds `<namespace>.<prefix><name>`. The name is the one without
+  the prefix; the builder always puts the prefix before it and does not guess whether a name has
+  it already (`ds_trip_cost` becomes `analytics.ds_ds_trip_cost`).
+- `IdOf(name)` answers that id without adding anything, for every other place the service needs
+  it: the answer of its own API, the action of a policy rule (`oxs:<id>:read`), the check when a
+  definition is saved.
+- `EntityWithId(id, collection, …)` adds an entity under an id written out, for a service that
+  keeps the whole id of a definition. The id is taken as it is: the engine leaves out one that
+  is not under the namespace (`dynamic-id-invalid`) or whose name is without the prefix
+  (`dynamic-entity-prefix-missing`).
+- The builder that is given the namespace and the prefix written out
+  (`new DynamicEntitySetBuilder("analytics", "ds_")`) refuses ones that are none
+  (`ArgumentException`); they are the ones of the hook, or the engine leaves every entity out.
 
 `Member` takes every kind that needs no type (`Kind.String`, `Long`, `Decimal`, `Bool`, `Date`,
 `DateTime`, `Guid`, `Unknown`); `Object` and `Array` add a member of a structural type
@@ -995,12 +1053,12 @@ composes it, with a finding in the log (section 3.3), and the rest of the set an
 (`OxQL.AspNetCore.Dynamic`; the singleton the hook registers, taken from the services) when a
 definition is saved, and refuses the save on a finding: the user then reads why, where the log of
 a later query would be the only place that says it. The call composes the set exactly as a request
-of this service would, with the service's own model, under its namespace and with its configured
+of this service would, with the service's own model, under its namespace and prefix and with its configured
 limits (`OxQL:Dynamic:MaxEntities`, `OxQL:Dynamic:MaxPaths`); it asks nothing of the source and
 keeps nothing. The set it is handed is the organisation's whole set as it would be after the
 save, because ids, types and limits are judged across the set. `DynamicEntityComposer.Compose`
-(`OxQL.Model.Dynamic`) is the same for a model, a namespace and limits handed in, for a place
-without the host's services.
+(`OxQL.Model.Dynamic`) is the same for a model, a namespace, a prefix and limits handed in, for a
+place without the host's services.
 
 **What a service keeps stable.** An entity id and a member name are stored in whatever was
 configured against them (a grid, a report), so neither is renamed or reused once it was published;
@@ -1194,7 +1252,8 @@ when a definition is saved (section 2.5) gets them there.
 |---|---|
 | `dynamic-set-unreadable` | The set is not an object of entries, or reading it failed (the message names the kind of failure, not its text); none of it is described. |
 | `dynamic-id-invalid` | An id is neither an entity id under the service's namespace nor `t_<name>`, the entry's `entity` marker does not fit its id, or the id cannot be read as text (the finding then names the namespace). |
-| `dynamic-id-taken` | An id is one of the service's own model (an entity, a retired id, a pool type), or the set names it twice. |
+| `dynamic-entity-prefix-missing` | An entity id is under the service's namespace and its name does not start with the service's prefix, or is the prefix and nothing more (detail: the prefix). It is the entry's only finding: an id without the prefix is judged no further. |
+| `dynamic-id-taken` | An id is one of the service's own model (an entity, a retired id, a pool type), or the set names it twice. With the prefix no entity id of a service that started is one of its own; the code stays for a pool type and for a set that names an id twice. |
 | `dynamic-limit-exceeded` | More accepted entities than `OxQL:Dynamic:MaxEntities` (detail `entities`), or an entity with more paths than `OxQL:Dynamic:MaxPaths` or a path deeper than 32 segments (detail `paths`). |
 | `dynamic-entity-storage-missing` | No collection for the entity, or a name MongoDB does not take. |
 | `dynamic-entity-key-invalid` | The key is not `id`, a guid that is never null, stored as `_id`. |

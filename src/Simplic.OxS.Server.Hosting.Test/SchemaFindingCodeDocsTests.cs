@@ -42,6 +42,9 @@ namespace Simplic.OxS.Server.Hosting.Test
             var codes = CodesOf(typeof(OxSchemaCodes)).Concat(CodesOf(typeof(global::OxQL.Model.BuildCodes))).Distinct().ToList();
 
             codes.Should().HaveCountGreaterThan(20).And.Contain(["extendable-without-addon", "reference-target-unprefixed"]);
+
+            // The codes of a composition of dynamic entities are the engine's as well: every one it has is in the list.
+            codes.Where(code => code.StartsWith("dynamic-", StringComparison.Ordinal)).Should().HaveCountGreaterThanOrEqualTo(11).And.Contain(["dynamic-set-unreadable", "dynamic-limit-exceeded", "dynamic-member-invalid"]);
             codes.Where(code => !section.Contains($"`{code}`", StringComparison.Ordinal)).Should().BeEmpty("section 3.3 names every finding code in its tables");
         }
 

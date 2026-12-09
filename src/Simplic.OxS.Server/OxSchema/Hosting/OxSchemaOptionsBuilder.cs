@@ -43,8 +43,14 @@ namespace Simplic.OxS.Server.OxSchema
         /// <inheritdoc cref="OxSchemaBuildOptions.RequireAuthorization"/>
         public bool RequireAuthorization { get; set; }
 
-        /// <inheritdoc cref="OxSchemaBuildOptions.DynamicEntityNamespace"/>
-        public string? DynamicEntityNamespace { get; set; }
+        /// <summary>
+        /// The namespace of the service's dynamic entities, which the document announces
+        /// (<see cref="OxSchemaBuildOptions.DynamicEntityNamespace"/>); null for a service that
+        /// has none. Read-only for a service: the host sets it from the source the service
+        /// names in <c>Bootstrap.ConfigureDynamicEntities</c>, so a service without a source
+        /// announces none and a service with one always announces it.
+        /// </summary>
+        public string? DynamicEntityNamespace { get; internal set; }
 
         /// <summary>
         /// Declares that <paramref name="currentId"/> replaced <paramref name="retiredIds"/>. The

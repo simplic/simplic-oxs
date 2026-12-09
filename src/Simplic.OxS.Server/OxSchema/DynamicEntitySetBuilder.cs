@@ -14,10 +14,12 @@ namespace Simplic.OxS.Server.OxSchema
     /// (<c>organizationId</c>) without being asked.
     /// <para>
     /// The builder writes; it does not judge. What the engine does not accept of a set (a kind a
-    /// dynamic entity cannot have, a name that is no member name, a type that holds itself) it
-    /// leaves out with a finding when it composes the set
-    /// (<see cref="DynamicEntityComposer.Compose"/>), and a service that composes when a
-    /// definition is saved refuses there.
+    /// dynamic entity cannot have, a name that is no member name, a storage name that starts
+    /// with <c>__</c>, a type that holds itself) it leaves out with a finding when it composes
+    /// the set, and a service that composes when a definition is saved refuses there:
+    /// <see cref="global::OxQL.AspNetCore.Dynamic.DynamicEntityModels.Compose"/>, on the
+    /// singleton of the host, composes a set as a request of the service would, with the
+    /// service's model, namespace and configured limits, and keeps nothing.
     /// </para>
     /// </summary>
     public sealed class DynamicEntitySetBuilder
@@ -40,11 +42,11 @@ namespace Simplic.OxS.Server.OxSchema
         /// answers the builder of its further members.
         /// </summary>
         /// <param name="name">The part of the id after the namespace: lower-case letters, digits and <c>_</c>, segments separated by <c>.</c>.</param>
-        /// <param name="collection">The collection the entity's rows are stored in.</param>
+        /// <param name="collection">The collection the entity's rows are stored in: not blank, without <c>$</c>, and not one that starts with <c>system.</c>. It is no part of what is published, nor of the revision.</param>
         /// <param name="displayName">What a user reads for the entity.</param>
         /// <param name="description">What the entity is.</param>
         /// <param name="scopeStorageName">The stored name of the organisation id of a row.</param>
-        /// <param name="database">The database of the collection, where it is not the service's own.</param>
+        /// <param name="database">The database of the collection, where it is not the service's own: a name without <c>/</c>, <c>\</c>, <c>.</c>, <c>"</c>, <c>$</c> and a space. The engine leaves an entity out whose collection or database is none of that.</param>
         /// <exception cref="ArgumentException">The set already has an entity of that name.</exception>
         public DynamicTypeBuilder Entity(string name, string collection, string? displayName = null, string? description = null, string scopeStorageName = "OrganizationId", string? database = null)
         {
@@ -96,7 +98,13 @@ namespace Simplic.OxS.Server.OxSchema
         }
     }
 
-    /// <summary>The members of one entry of a <see cref="DynamicEntitySetBuilder"/>: an entity or a structural type.</summary>
+    /// <summary>
+    /// The members of one entry of a <see cref="DynamicEntitySetBuilder"/>: an entity or a
+    /// structural type. They are written in the order they are added, the query engine keeps
+    /// that order (it is the order a reader shows them in), and it is part of the revision of
+    /// the set like every storage name: a source adds the members of an entry in the same order
+    /// every time it reads the set, or the same definitions answer another revision.
+    /// </summary>
     public sealed class DynamicTypeBuilder
     {
         private readonly bool entity;
@@ -117,11 +125,16 @@ namespace Simplic.OxS.Server.OxSchema
 
         /// <summary>
         /// Adds a member of a kind that needs no type: <c>string</c>, <c>long</c>, <c>decimal</c>,
-        /// <c>bool</c>, <c>dateTime</c>, <c>guid</c> or <c>unknown</c>.
+        /// <c>bool</c>, <c>date</c>, <c>dateTime</c>, <c>guid</c> or <c>unknown</c>.
+        /// <para>
+        /// A <c>date</c> is a day of the calendar, and the engine reads it as a BSON date at
+        /// 00:00:00.000 UTC of that day: whatever writes the rows stores it so, or the member is
+        /// a <c>dateTime</c>. A row stored at another time of day is not matched by its day.
+        /// </para>
         /// </summary>
         /// <param name="name">The member as a query names it.</param>
         /// <param name="kind">The kind of its value.</param>
-        /// <param name="storageName">The member as it is stored; the name itself when null.</param>
+        /// <param name="storageName">The member as it is stored; the name itself when null. Without <c>.</c>, <c>$</c>, <c>*</c> and <c>#</c>, and not starting with <c>__</c>, under which the engine keeps fields of its own.</param>
         /// <param name="nullable">Whether a row may be without a value.</param>
         /// <param name="displayName">What a user reads for the member.</param>
         /// <param name="description">What the member is.</param>
@@ -144,7 +157,7 @@ namespace Simplic.OxS.Server.OxSchema
             return Add(name, storageName, nullable, displayName, description, deprecated, Kinds.NameOf(Kind.Object), Pointer(type), of: null);
         }
 
-        /// <summary>Adds a member that holds a list of values of one kind that needs no type.</summary>
+        /// <summary>Adds a member that holds a list of values of one kind that needs no type; a <c>date</c> element is stored like a <c>date</c> member.</summary>
         /// <param name="name">The member as a query names it.</param>
         /// <param name="of">The kind of an element.</param>
         /// <param name="storageName">The member as it is stored; the name itself when null.</param>

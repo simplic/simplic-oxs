@@ -54,17 +54,23 @@ namespace Simplic.OxS.Server.Extensions
             }
             """;
 
-        /// <summary>The answer of <c>GET /schema/entities</c>.</summary>
+        /// <summary>
+        /// The answer of <c>GET /schema/entities</c>, as the query engine writes one: every
+        /// member it writes of an entry, in its order, under the digest of <c>types</c>. A test
+        /// hands the engine these types and compares what it answers with them.
+        /// </summary>
         public const string SchemaEntities = """
             {
               "schemaVersion": "1.1",
-              "revision": "sha256:9a1c0e7b5d3f2a4c6e8b0d1f3a5c7e9b2d4f6a8c0e1b3d5f7a9c2e4b6d8f0a1c",
+              "revision": "sha256:d00e4eb6eb2b615a4c8600b82f207c3cec96d3c4825d44476a96176494018ae6",
               "types": {
                 "parcel.route_load": {
                   "displayName": "Load per route",
                   "entity": true,
                   "aliases": [],
                   "key": ["id"],
+                  "display": "name",
+                  "extendable": false,
                   "queryable": true,
                   "notFilterable": [],
                   "notSortable": [],
@@ -72,6 +78,7 @@ namespace Simplic.OxS.Server.Extensions
                   "properties": [
                     { "name": "id", "kind": "guid", "nullable": false },
                     { "name": "organizationId", "kind": "guid", "nullable": false },
+                    { "name": "name", "storageName": "name", "kind": "string", "nullable": true, "displayName": "Name" },
                     { "name": "route", "storageName": "route", "kind": "string", "nullable": true, "displayName": "Route" },
                     { "name": "parcels", "storageName": "parcel_count", "kind": "long", "nullable": true, "displayName": "Parcels" },
                     { "name": "heaviest", "storageName": "heaviest", "kind": "object", "type": "#/types/t_heaviest", "nullable": true }

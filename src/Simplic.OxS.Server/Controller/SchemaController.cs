@@ -91,7 +91,7 @@ namespace Simplic.OxS.Server.Controller
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ProblemJson, Description = "The service requires authorization for the document and the request carries no credentials.")]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ProblemJson, Description = "The service requires authorization for the document and the caller may not read it.")]
         public IActionResult Get(CancellationToken ct) =>
-            Serve(registry.Body, registry.ETag, registry.Coded);
+            Serve(registry.Body, registry.ETag, Revalidated, registry.Coded);
 
         /// <summary>The addon definitions of the caller's organisation, per entity that takes them.</summary>
         /// <param name="ct">Ends the request when the caller gives up.</param>
@@ -118,7 +118,7 @@ namespace Simplic.OxS.Server.Controller
 
             var result = await AddonDescriptors.BuildAsync(registry.Model, source, organisation, ct);
 
-            return Serve(result.Body, result.ETag);
+            return Serve(result.Body, result.ETag, AskedEveryTime);
         }
 
         /// <summary>The dynamic entities of the caller's organisation.</summary>
@@ -149,7 +149,7 @@ namespace Simplic.OxS.Server.Controller
             // The composition the organisation's queries bind against, so the revision here is the one explain names.
             var result = DynamicEntityDocument.Build(await models.ForAsync(source, organisation, ct));
 
-            return Serve(result.Body, result.ETag);
+            return Serve(result.Body, result.ETag, AskedEveryTime);
         }
 
         /// <summary>
@@ -161,16 +161,41 @@ namespace Simplic.OxS.Server.Controller
                 ? source
                 : null;
 
-        private IActionResult Serve(byte[] body, string etag, Func<string, byte[]>? coded = null)
+        /// <summary>
+        /// What a cache may do with the document, which does not change while the service
+        /// runs: keep it for its caller, and ask once it holds it to be stale.
+        /// </summary>
+        private const string Revalidated = "private, must-revalidate";
+
+        /// <summary>
+        /// What a cache may do with an answer that is an organisation's and changes while the
+        /// service runs (the addon definitions, the dynamic entities): keep it, and never reuse
+        /// it without asking. <c>must-revalidate</c> alone binds a cache only once the answer is
+        /// stale, and an answer without a lifetime is fresh for as long as the cache guesses.
+        /// </summary>
+        private const string AskedEveryTime = "private, no-cache";
+
+        /// <summary>Answers a finished body, or 304 to a caller that holds it (<c>If-None-Match</c>).</summary>
+        /// <param name="body">The body.</param>
+        /// <param name="etag">Its entity tag, quoted.</param>
+        /// <param name="cacheControl">What a cache may do with the answer.</param>
+        /// <param name="coded">The body in a content coding, where it is held coded.</param>
+        private IActionResult Serve(byte[] body, string etag, string cacheControl, Func<string, byte[]>? coded = null)
         {
             var tag = new EntityTagHeaderValue(etag);
 
-            Response.Headers.CacheControl = "private, must-revalidate";
+            Response.Headers.CacheControl = cacheControl;
             Response.Headers.ETag = etag;
 
             // Weak comparison, as If-None-Match requires: a proxy may weaken the tag and it must still match.
             if (Request.GetTypedHeaders().IfNoneMatch.Any(candidate => candidate.Equals(EntityTagHeaderValue.Any) || candidate.Compare(tag, useStrongComparison: false)))
+            {
+                // What the 200 would carry: the body is written in the coding the caller accepts,
+                // and a cache that stores the answer per coding has to hear it here as well.
+                Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
+
                 return StatusCode(StatusCodes.Status304NotModified);
+            }
 
             return new CodedJson(body, coded);
         }

@@ -54,6 +54,46 @@ namespace Simplic.OxS.Server.Extensions
             }
             """;
 
+        /// <summary>
+        /// The answer of <c>GET /schema/entities</c>, as the query engine writes one: every
+        /// member it writes of an entry, in its order, under the digest of <c>types</c>. A test
+        /// hands the engine these types and compares what it answers with them.
+        /// </summary>
+        public const string SchemaEntities = """
+            {
+              "schemaVersion": "1.1",
+              "revision": "sha256:af516fc2ff43fac0b5f11551cc1cc0ad7640d492d56d4095d6337f2a4b25e1bc",
+              "types": {
+                "parcel.ds_route_load": {
+                  "displayName": "Load per route",
+                  "entity": true,
+                  "aliases": [],
+                  "key": ["id"],
+                  "display": "name",
+                  "extendable": false,
+                  "queryable": true,
+                  "notFilterable": [],
+                  "notSortable": [],
+                  "items": [],
+                  "properties": [
+                    { "name": "id", "kind": "guid", "nullable": false },
+                    { "name": "organizationId", "kind": "guid", "nullable": false },
+                    { "name": "name", "storageName": "name", "kind": "string", "nullable": true, "displayName": "Name" },
+                    { "name": "route", "storageName": "route", "kind": "string", "nullable": true, "displayName": "Route" },
+                    { "name": "parcels", "storageName": "parcel_count", "kind": "long", "nullable": true, "displayName": "Parcels" },
+                    { "name": "heaviest", "storageName": "heaviest", "kind": "object", "type": "#/types/t_heaviest", "nullable": true }
+                  ]
+                },
+                "t_heaviest": {
+                  "properties": [
+                    { "name": "label", "storageName": "label", "kind": "string", "nullable": true },
+                    { "name": "weightKg", "storageName": "weight_kg", "kind": "decimal", "nullable": true }
+                  ]
+                }
+              }
+            }
+            """;
+
         /// <summary>The body of <c>POST /AddonDefinition</c>.</summary>
         public const string CreateAddonDefinition = """
             {

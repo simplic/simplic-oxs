@@ -143,7 +143,9 @@ namespace Simplic.OxS.Server.Test.OxSchema
             var file = (await endpoint.GetAddonsAsync(CancellationToken.None)).Should().BeAssignableTo<FileContentResult>().Subject;
 
             file.ContentType.Should().Be("application/json");
-            endpoint.Response.Headers.CacheControl.ToString().Should().Be("private, must-revalidate");
+
+            // An organisation's answer that changes while the service runs: a cache asks before every reuse.
+            endpoint.Response.Headers.CacheControl.ToString().Should().Be("private, no-cache");
             endpoint.Response.Headers.ETag.ToString().Should().MatchRegex("^\"[0-9a-f]{64}\"$");
             JsonDocument.Parse(file.FileContents).RootElement.GetProperty("probe.widget").GetArrayLength().Should().Be(1);
         }
@@ -157,9 +159,15 @@ namespace Simplic.OxS.Server.Test.OxSchema
             await first.GetAddonsAsync(CancellationToken.None);
 
             var tag = first.Response.Headers.ETag.ToString();
-            var answer = await Endpoint(source, Organisation, tag).GetAddonsAsync(CancellationToken.None);
+            var held = Endpoint(source, Organisation, tag);
+            var answer = await held.GetAddonsAsync(CancellationToken.None);
 
             answer.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+
+            // What the 200 carries: the tag, the cache directive and the header the body's coding depends on.
+            held.Response.Headers.ETag.ToString().Should().Be(tag);
+            held.Response.Headers.CacheControl.ToString().Should().Be("private, no-cache");
+            held.Response.Headers.Vary.ToString().Should().Be("Accept-Encoding");
         }
 
         // ---- retired entity ids: the definitions are the union of the current and every retired id ----

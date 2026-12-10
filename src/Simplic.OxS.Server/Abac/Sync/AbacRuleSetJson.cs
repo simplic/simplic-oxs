@@ -43,8 +43,10 @@ public static class AbacActionPrefixFilter
 {
     /// <summary>
     /// Returns <c>true</c> when at least one of <paramref name="patterns"/> can match an action that
-    /// starts with one of <paramref name="prefixes"/>. Wildcard patterns (<c>*</c>, <c>oxs:*</c>) that
-    /// cover a prefix are kept. With no prefixes configured every pattern is relevant.
+    /// starts with one of <paramref name="prefixes"/>. Wildcard patterns (<c>*</c>, <c>oxs:*</c>,
+    /// <c>oxs:*:write</c>) that can cover a prefix are kept: only the text before the first <c>*</c> is
+    /// compared, so a pattern may be kept that matches no action of the service, never the other way round.
+    /// With no prefixes configured every pattern is relevant.
     /// </summary>
     public static bool IsRelevant(IEnumerable<string> patterns, IReadOnlyList<string> prefixes)
     {
@@ -53,8 +55,8 @@ public static class AbacActionPrefixFilter
 
         foreach (var pattern in patterns)
         {
-            var isWildcard = pattern.EndsWith('*');
-            var stem = isWildcard ? pattern[..^1] : pattern;
+            var isWildcard = pattern.Contains('*');
+            var stem = AbacActionPattern.LiteralPrefix(pattern);
 
             foreach (var prefix in prefixes)
             {

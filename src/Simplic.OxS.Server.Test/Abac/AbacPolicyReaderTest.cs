@@ -290,6 +290,10 @@ public class AbacPolicyReaderTest
     [InlineData("*", true)]
     [InlineData("oxs:invoice:read", false)]
     [InlineData("oxs:invoice:*", false)]
+    [InlineData("oxs:*:write", true)]
+    [InlineData("*:read", true)]
+    [InlineData("oxs:contact:*:x", true)]
+    [InlineData("oxs:invoice:*:write", false)]
     public void ActionPrefixFilter_IsRelevant(string pattern, bool expected)
         => AbacActionPrefixFilter.IsRelevant([pattern], ["oxs:contact:"]).Should().Be(expected);
 

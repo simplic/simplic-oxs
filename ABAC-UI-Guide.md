@@ -169,18 +169,25 @@ Dafür reicht eine Wildcard wie `oxs:erp.*`.
 
 ### Wildcards
 
-`*` funktioniert **nur am Ende** und heißt „beginnt mit“.
+`*` steht für beliebigen Text und darf überall stehen, auch mehrfach.
 
 | Action | Wirkung |
 |---|---|
 | `*` | alles, auch künftige Services |
 | `oxs:contact.*` | alles in contact, **Lesen und Schreiben** |
 | `oxs:contract.order*` | Achtung: auch `order.status` und `order.source` |
-| `oxs:contact.*:read`, `oxs:*:read` | **wirkungslos**, wird aber ohne Fehler gespeichert |
+| `oxs:contact.*:read` | alles Lesen in contact, auch künftige Datentypen |
+| `oxs:*:read` | alles Lesen in allen Services |
+| `oxs:*:write` | alles Schreiben in allen Services |
+| `oxs:hr.employee.*:read` | Lesen der Unterdaten von Mitarbeitern, **nicht** `oxs:hr.employee:read` selbst |
+| `oxs:hr.employee*:read` | Lesen von Mitarbeitern und allen Unterdaten |
 
-„Nur lesen“ für einen ganzen Service geht deshalb nur mit einer Liste aller `:read`-Actions, oder mit
-`allow oxs:contact.*` plus `deny` auf alle `:write`-Actions. Nimm die erste Variante: Ein Verbot lässt sich später
-nicht durch eine andere Regel aufheben, auch nicht für einzelne Benutzer.
+„Nur lesen“ für einen ganzen Service: `allow oxs:contact.*:read`. Das geht auch als `allow oxs:contact.*` plus
+`deny oxs:contact.*:write`, aber ein Verbot lässt sich später nicht durch eine andere Regel aufheben, auch nicht
+für einzelne Benutzer. Nimm deshalb die Erlauben-Variante, wenn es nicht wirklich für alle gelten soll.
+
+> Ein Stern in der Mitte wirkt erst, wenn der jeweilige Service das neue Framework-Paket hat. Ein Service mit
+> älterem Paket wendet eine solche Regel nicht an.
 
 ---
 

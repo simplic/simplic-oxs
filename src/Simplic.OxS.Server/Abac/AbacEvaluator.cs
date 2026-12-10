@@ -464,25 +464,11 @@ public class AbacEvaluator : IAbacEvaluator
 
     /// <summary>
     /// Returns <c>true</c> when <paramref name="action"/> matches any of the <paramref name="patterns"/>.
-    /// Patterns ending with <c>*</c> are prefix-wildcards; all others are exact (case-insensitive).
+    /// A <c>*</c> stands for any text and may appear anywhere (<c>oxs:hr.*</c>, <c>oxs:*:write</c>);
+    /// patterns without <c>*</c> are exact. Matching ignores case. See <see cref="AbacActionPattern"/>.
     /// </summary>
     internal static bool ActionMatches(string[] patterns, string action)
-    {
-        foreach (var pattern in patterns)
-        {
-            if (pattern.EndsWith('*'))
-            {
-                if (action.StartsWith(pattern[..^1], StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            else if (string.Equals(pattern, action, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+        => AbacActionPattern.MatchesAny(patterns, action);
 
     // ── L1 cache ──────────────────────────────────────────────────────────────
 

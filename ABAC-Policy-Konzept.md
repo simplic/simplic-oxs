@@ -796,9 +796,11 @@ Komponenten:
   operation  = CRUD-Operation (read, write, delete, execute)
 ```
 
-### 11.2 Wildcard-Support (Prototype-Semantik: Prefix-Match)
+### 11.2 Wildcard-Support
 
-**Logik:** Wenn eine Rule mit `*` endet, wird alles davor als Prefix gematcht (`StartsWith`).
+**Logik:** `*` steht für beliebigen Text, auch für keinen. Der Stern darf überall und mehrfach
+vorkommen. Ohne `*` muss die Action exakt passen. Groß- und Kleinschreibung zählt nicht.
+Umgesetzt in `AbacActionPattern` (Framework) und gleichlautend im identity-Validator.
 
 ```
 Exact Match:
@@ -813,20 +815,29 @@ Suffix-Wildcard (Prefix-Match):
 Service-Prefix:
   "oxs:*"
   → Matches alle Actions mit Prefix "oxs:"
-```
 
-**Wichtig:**
-- Nur `*` am Ende hat Sonderbedeutung.
-- `*` in der Mitte wird als normaler Text behandelt.
+Stern in der Mitte:
+  "oxs:*:write"
+  → Matches jede Schreib-Action aller Services
+  "oxs:hr.*:write"
+  → Matches jede Schreib-Action in HR
+  "oxs:hr.employee*:read"
+  → Matches "oxs:hr.employee:read" und "oxs:hr.employee.holiday:read"
+```
 
 ```
 Action: oxs:document:read:special
 
-oxs:document:* → Matches (Prefix "oxs:document:")
-oxs:*          → Matches (Prefix "oxs:")
-oxs:*:*        → Does NOT match (mittleres * ist kein Operator)
-oxs:*:read     → Does NOT match (Wildcard nicht am Ende)
+oxs:document:* → Matches
+oxs:*          → Matches
+oxs:*:*        → Matches
+oxs:*:read     → Does NOT match (Action endet auf ":special")
+oxs:*special   → Matches
 ```
+
+**Hinweis Rollout:** Vor dieser Änderung galt nur ein `*` am Ende als Platzhalter. Ein Service mit älterem Framework-Paket vergleicht `oxs:*:write` noch als Text und
+wendet die Regel damit **nicht** an. Muster mit Stern in der Mitte erst nutzen, wenn alle Services das
+neue Paket haben.
 
 ### 11.3 Beispiele
 
@@ -840,10 +851,10 @@ oxs:*:read     → Does NOT match (Wildcard nicht am Ende)
 ✓ oxs:page:read
 ✓ oxs:page:write
 
+✓ oxs:*:read      (alle Lese-Actions)
+✓ oxs:hr.*:write  (alle Schreib-Actions in HR)
+
 ❌ oxs:document   (unvollständig)
-❌ oxs:*read      (Wildcard nur am Ende)
-❌ oxs:*:*        (mittleres * ohne Sonderbedeutung)
-❌ oxs:*:read     (Wildcard nicht am Ende)
 ```
 
 ### 11.4 Such-Actions (verbindlich)

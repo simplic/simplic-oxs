@@ -257,6 +257,22 @@ public class AbacEvaluatorTest
         result.Decision.Should().Be(AbacDecision.Deny);
     }
 
+    [Theory]
+    [InlineData("oxs:hr.employee:write", AbacDecision.Deny)]
+    [InlineData("oxs:contact:write", AbacDecision.Deny)]
+    [InlineData("oxs:hr.employee:read", AbacDecision.Allow)]
+    [InlineData("oxs:contact:read", AbacDecision.Allow)]
+    public async Task AuthorizeAsync_DenyWriteEverywhere_KeepsRead(string action, AbacDecision expected)
+    {
+        var (evaluator, _) = BuildWithReader(
+            DefaultSubject(),
+            new List<CompiledPolicy> { PolicyWith(DenyRule(actions: new[] { "oxs:*:write" }), AllowRule(actions: new[] { "oxs:*" })) });
+
+        var result = await evaluator.AuthorizeAsync(OrgId, action);
+
+        result.Decision.Should().Be(expected);
+    }
+
     [Fact]
     public async Task BuildListFilterAsync_DenyOnUserId_MatchesTextAndUuid()
     {

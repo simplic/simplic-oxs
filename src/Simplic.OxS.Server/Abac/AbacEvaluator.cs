@@ -32,6 +32,8 @@ namespace Simplic.OxS.Server.Abac;
 ///   <item><b>Search filter</b>: <c>bool.filter</c> (allow) + <c>bool.must_not</c> (deny), same fail-closed rules.</item>
 /// </list>
 /// <para>
+/// MongoDB filters get typed GUID and date values (<see cref="AbacMongoTypedValues"/>), otherwise conditions on
+/// ids and dates would never match.
 /// Subject variables (<c>{subject.user.id}</c>, …) in compiled filters are substituted per request
 /// (<see cref="AbacSubjectVariableResolver.SubstituteFilterJson"/>). Action-level and filter results are cached in
 /// an L1 <see cref="IMemoryCache"/> (key: org + set id + action + subject hash, TTL <c>Abac:L1:Ttl</c>).
@@ -247,7 +249,7 @@ public class AbacEvaluator : IAbacEvaluator
                 if (!rule.Metadata.HasResourceConditions)
                     return Evaluation.Deny("deny_rule");
 
-                var denyFilter = Substitute(rule.MongoDbFilterJson, subject, AbacFilterDialect.MongoDb, rule.RuleId);
+                var denyFilter = AbacMongoTypedValues.Apply(Substitute(rule.MongoDbFilterJson, subject, AbacFilterDialect.MongoDb, rule.RuleId));
                 if (denyFilter == null)
                 {
                     _logger.LogWarning(
@@ -267,7 +269,7 @@ public class AbacEvaluator : IAbacEvaluator
                 continue;
             }
 
-            var allowFilter = Substitute(rule.MongoDbFilterJson, subject, AbacFilterDialect.MongoDb, rule.RuleId);
+            var allowFilter = AbacMongoTypedValues.Apply(Substitute(rule.MongoDbFilterJson, subject, AbacFilterDialect.MongoDb, rule.RuleId));
             if (allowFilter == null)
             {
                 _logger.LogWarning(

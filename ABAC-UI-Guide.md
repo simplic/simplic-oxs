@@ -214,22 +214,16 @@ nicht durch eine andere Regel aufheben, auch nicht für einzelne Benutzer.
 
 Für die **erste Version der Oberfläche weglassen**. Die meisten Rechte brauchen das nicht, und es gibt Fallen.
 
-Ein Feld muss zuerst als Feld-Mapping eingetragen sein, sonst kommt `UnknownResourceField`:
+Der Feldname ist der Name aus der API, Ebenen mit Punkt getrennt: `name`, `contactId`, `paths.name`, `paths.id`.
+Den Pfad in der Datenbank leitet der Server selbst ab (großer Anfangsbuchstabe je Ebene, `id` wird zu `_id`).
+Ein Feld-Mapping braucht es nur, wo die Datenbank anders heißt als die API; das pflegen Entwickler.
 
-```json
-{ "fields": [
-  { "field": "name", "type": "attribute", "securityKey": "name",
-    "mongoDbPath": "Name", "jsonPaths": { "": "$.name" } }
-] }
-```
-
-Danach funktioniert zum Beispiel `{"name":{"$in":["Nord","Süd"]}}`.
+Zum Beispiel `{"name":{"$in":["Nord","Süd"]}}` oder `{"paths.name":{"$eq":"employee"}}`.
 
 | Falle | Folge für die Oberfläche |
 |---|---|
-| **IDs und Datumswerte greifen in den Service-APIs nicht.** Die Datenbank speichert sie nicht als Text, die Bedingung vergleicht aber mit Text. | Nur Text, Zahlen und Ja/Nein anbieten. Ein Verbot auf ein ID-Feld **schützt nicht**, obwohl es gespeichert wird. Auch `{subject.user.id}` („nur eigene Datensätze“) und `{subject.teams.id}` sind betroffen. |
-| Ein Mapping gilt für **alle** Datentypen und hat nur einen Datenbank-Pfad | Das Feld muss in jedem Datentyp der Regel gleich heißen |
-| `mongoDbPath` ist der Name in der Datenbank (`Name`), nicht der in der API (`name`) | Mappings nur von Entwicklern pflegen lassen |
+| Die Suche filtert nur Felder mit Mapping. Ohne Mapping verbietet eine Verbots-Regel die Suche für diese Action ganz, eine Freigabe-Regel greift dort nicht. | Hinweis anzeigen, wenn eine Regel Bedingungen hat |
+| Ein Feld gilt für **alle** Datentypen der Regel | Das Feld muss in jedem Datentyp der Regel gleich heißen |
 | Groß- und Kleinschreibung zählt, anders als bei `subjectJson` | Werte aus einer Liste wählen lassen |
 | `$contains` sucht keinen Textteil, sondern einen Eintrag in einer Liste, und funktioniert in der Suche nicht | nicht anbieten |
 

@@ -253,7 +253,8 @@ public class AbacEvaluatorRuntimeTest
 
         var result = await CreateEvaluator().BuildListFilterAsync(OrgId, Action);
 
-        result.MongoDbFilterJson.Should().Be("{\"ownerId\":{\"$eq\":\"11111111-1111-1111-1111-111111111111\"}}");
+        // Ids are stored as UUID, so the filter matches the text and the UUID.
+        result.MongoDbFilterJson.Should().Be("{\"ownerId\":{\"$in\":[\"11111111-1111-1111-1111-111111111111\",{\"$uuid\":\"11111111-1111-1111-1111-111111111111\"}]}}");
     }
 
     [Fact]
@@ -263,7 +264,8 @@ public class AbacEvaluatorRuntimeTest
 
         var result = await CreateEvaluator().BuildListFilterAsync(OrgId, Action);
 
-        result.MongoDbFilterJson.Should().Be($"{{\"teamId\":{{\"$in\":[\"{TeamA}\",\"{TeamB}\"]}}}}");
+        result.MongoDbFilterJson.Should().Be(
+            $"{{\"teamId\":{{\"$in\":[\"{TeamA}\",{{\"$uuid\":\"{TeamA}\"}},\"{TeamB}\",{{\"$uuid\":\"{TeamB}\"}}]}}}}");
     }
 
     [Fact]

@@ -256,4 +256,29 @@ public class AbacEvaluatorTest
 
         result.Decision.Should().Be(AbacDecision.Deny);
     }
+
+    [Fact]
+    public async Task BuildListFilterAsync_DenyOnUserId_MatchesTextAndUuid()
+    {
+        var subject = DefaultSubject();
+        var deny = new CompiledRule
+        {
+            RuleId = "r-deny-own",
+            Effect = AbacEffect.Deny,
+            ActionPatterns = new[] { Action },
+            SubjectConditions = new RuleConditions(),
+            ResourceConditions = new RuleConditions(),
+            MongoDbFilterJson = "{\"CreateUserId\":{\"$eq\":\"{subject.user.id}\"}}",
+            Metadata = new RuleMetadata { HasResourceConditions = true }
+        };
+        var (evaluator, _) = BuildWithReader(subject, new List<CompiledPolicy> { PolicyWith(AllowRule(), deny) });
+
+        var result = await evaluator.BuildListFilterAsync(OrgId, Action);
+
+        // Ids are stored as UUID. Without the typed value the deny would never hide anything.
+        var id = subject.User.Id.ToString("D");
+        result.Decision.Should().Be(AbacDecision.Allow);
+        result.MongoDbFilterJson.Should().Be(
+            $"{{\"$nor\":[{{\"CreateUserId\":{{\"$in\":[\"{id}\",{{\"$uuid\":\"{id}\"}}]}}}}]}}");
+    }
 }

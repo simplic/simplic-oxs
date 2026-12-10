@@ -509,6 +509,8 @@ Abgedeckte Kanäle:
 - **REST-Controller** (List/Read/Commands)
 - **GraphQL (HotChocolate)** — Queries und Subscriptions
 - **gRPC-Endpunkte**
+- **OxQL** — eigener Pfad, weil die Engine am Repository vorbei liest: `AbacOxQLAccessPolicy`
+  filtert jede Aggregation und jeden Join (§17.4)
 - **Exports / Reports / Datei-Downloads**
 - **Internal Client** (Service-zu-Service-Antworten; gleiches Subject wie externe Aufrufer, §17.4)
 - **Suche (Elasticsearch)** — eigener Pfad über `BuildSearchFilterAsync` (§18)
@@ -546,6 +548,27 @@ verfügbar sein. Fehlt eines davon, wird **kein** ABAC-Filter angewendet. Kanäl
   überspringen** (nicht verwerfen für andere Consumer), Log + Metrik `abac_bus_skipped`.
 - **Ausgenommen** sind Consumer, deren Ziel ABAC selbst durchsetzt — insbesondere die
   **Such-Indexierung** (Durchsetzung zur Query-Zeit über `security.*`, §18).
+
+### 7.7 Schreibrechte *(2026-12-07)*
+
+- **Eine Action je Datentyp:** `oxs:{service}.{typ}:write` gilt für Anlegen, Ändern und Löschen. Ein eigenes
+  `:delete` gibt es für Fachdaten nicht: Löschen setzt nur `IsDeleted`.
+- **Geprüft wird am Endpunkt:** `[AbacWrite("oxs:contract.order:write")]` am Controller gilt für alle Actions außer
+  `GET`/`HEAD`/`OPTIONS`; an einer Action ersetzt es den Wert des Controllers. `AbacWriteFilter` prüft **vor** der
+  Action. Eine verweigerte Action (403) hat also nichts geändert.
+- **Folgeänderungen an anderen Typen** (Sendung → Tour, Vertrag → Vertragspositionen) brauchen kein eigenes
+  Schreibrecht. Sonst würde ein erlaubter Vorgang mittendrin abbrechen.
+- **Ausnahmen** stehen mit Begründung im Code: `[AbacNoWrite("…")]`, z. B. für eine Suche per `POST` oder den
+  anonymen Bestell-Link. Systempfade (§17.4) sind wie beim Lesen ausgenommen.
+- **Regeln mit Resource-Bedingungen:** Das Repository des Datentyps prüft den gespeicherten **und** den neuen Stand
+  (`AbacWriteScope`), sonst 403. Schreibzugriffe direkt auf die Collection brauchen `ApplyAbacWriteFilter`; es prüft nur
+  den gespeicherten Stand. Hier fällt die Entscheidung erst beim Speichern: Was die Action vorher schon gespeichert
+  hat, bleibt bestehen.
+- **Ändern und Löschen brauchen meist auch `:read`**, weil der Endpunkt den Datensatz vorher lädt. Anlegen braucht nur
+  `:write`.
+- **Pflichttest je Service:** `AbacWriteFilter.FindUnprotectedEndpoints(assembly)` muss leer sein.
+- **Nicht abgedeckt:** Methoden von SignalR-Hubs, gRPC und die Framework-Endpunkte für Addon-Definitionen und
+  Organisationseinstellungen.
 
 ---
 
@@ -796,8 +819,9 @@ Komponenten:
   operation  = CRUD-Operation (read, write, delete, execute)
 ```
 
-### 11.2 Wildcard-Support
+### 11.2 Wildcard-Support (Prototype-Semantik: Prefix-Match)
 
+Fachdaten nutzen nur `read` und `write`; `write` schließt Löschen ein (§7.7).
 **Logik:** `*` steht für beliebigen Text, auch für keinen. Der Stern darf überall und mehrfach
 vorkommen. Ohne `*` muss die Action exakt passen. Groß- und Kleinschreibung zählt nicht.
 Umgesetzt in `AbacActionPattern` (Framework) und gleichlautend im identity-Validator.
@@ -1217,6 +1241,7 @@ AbacFieldMappingSet (Collection abac.field-mappings, je Org ein Dokument, versio
 | 8 | Subject-Rollen/Teams *(2026-11-05)* | `Roles`/`Teams` nicht aus dem Token, sondern serverseitiger Identity-Lookup (gecacht, `Abac:Subject:Ttl` = 30 s); Grund: Entzug wirkt zeitnah, alter Auth-Endpunkt bleibt unverändert | ✅ bestätigt | §17.4, §10.3 |
 | 9 | Owner-Break-Glass *(2026-11-13)* | Rolle `owner` passiert die Admin-API immer (keine Selbst-Aussperrung durch fehlerhafte Policies); `admin` bleibt ABAC-geprüft | ✅ bestätigt | §10.3 |
 | 10 | Systempfade *(2026-12-03)* | Lesefilter gilt nicht für geprüfte `OxSInternalController`-Endpunkte und Code ohne HTTP-Kontext; Grund: Schreibvorgänge (z. B. Sendung mit Adressen) dürfen nicht an fehlenden Leserechten auf referenzierte Daten scheitern; Leseantworten dürfen nicht über interne Endpunkte angereichert werden | ✅ bestätigt | §17.4, §7.6 |
+| 11 | Schreibrechte *(2026-12-07)* | `:write` je Datentyp für Anlegen, Ändern und Löschen, geprüft am Endpunkt vor der Action; Teil jedes Service-Rollouts | 🟡 Umfang vom Auftraggeber gewünscht, Ausgestaltung vorgeschlagen | §7.7 |
 
 ### Umsetzung — Referenz
 
@@ -1604,6 +1629,16 @@ Authentifizierung bleibt unverändert (JWT bzw. API-Key/`InternalApiKey`). Für 
   danach dem ABAC der eigenen Entität. Leseantworten an User dürfen Fremddaten **nicht** über
   interne Endpunkte anreichern. Dafür ist der öffentliche Endpunkt mit dem Kontext des Users zu
   nutzen. Das gehört ins Egress-Inventar (§7.6).
+- **OxQL** *(entschieden 2026-12-07)*: Die Ausnahme für Systempfade gilt **nicht** für OxQL, auch nicht
+  für die internen Routen (`internal/oxql/*`). Diese liefern Daten für Leseantworten an User. Ausgewertet
+  wird deshalb der weitergeleitete User (Header `UserId`/`OrganizationId`, nur nach geprüftem internem Key).
+  - Die Action ergibt sich aus der OxQL-Typ-Id: `logistics.shipment` → `oxs:logistics.shipment:read`.
+  - Abgefragter Typ verboten → **403** (öffentliche Routen). Nur ein verknüpfter Typ verboten → die Abfrage
+    läuft, die verknüpften Daten bleiben leer.
+  - Interner OxQL-Aufruf ohne User → keine Zeilen, sobald die Organisation eine Policy hat.
+  - Join auf eine Collection ohne OxQL-Typ (Contract 1) → leer, sobald die Organisation eine Policy hat.
+  - Organisation ohne Policy (`AllowAllWhenEmpty`) und Code ohne HTTP-Kontext → keine Einschränkung.
+  - Verknüpfte Daten anderer Services werden pro User bis zu 60 s gecacht. So lange kann ein Entzug nachwirken.
 - Fehlt nach der Authentifizierung ein gültiger Org-/User-Kontext, ist der User kein Mitglied der
   Organisation oder ist der Identity-Lookup nicht verfügbar → kein Subject → **DENY** (fail-closed).
 

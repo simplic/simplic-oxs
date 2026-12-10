@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using OxQL.Core.Engine;
 using Simplic.OxS.ABAC.Runtime;
 using Simplic.OxS.Data.MongoDB;
 using Simplic.OxS.Data.MongoDB.Abac;
@@ -30,7 +31,9 @@ public static class AbacRuntimeExtension
     ///   <item><see cref="IAbacRuleStore"/> → <see cref="MongoAbacRuleStore"/> and the <see cref="AbacRuleSyncBackgroundService"/> — only when <see cref="IMongoContext"/> is registered</item>
     ///   <item><see cref="IAbacReadFilterProvider"/> → <see cref="AbacReadFilterProvider"/> (exempts background work and
     ///   internal-key requests), <see cref="AbacBusGuard"/>, <see cref="IAbacSignalRFilter"/> → <see cref="AbacSignalRBroadcastFilter"/> (scoped)</item>
+    ///   <item><see cref="IEntityAccessPolicy"/> → <see cref="AbacOxQLAccessPolicy"/> (scoped; OxQL queries and their joins, internal OxQL routes included)</item>
     ///   <item><see cref="AbacAccessDeniedExceptionFilter"/> as global MVC filter (→ 403)</item>
+    ///   <item><see cref="AbacWriteFilter"/> as global MVC filter (checks <see cref="AbacWriteAttribute"/>)</item>
     /// </list>
     /// <para>
     /// Preferred: override <c>UseAbac => true</c> in the service's Bootstrap. It calls this method and also registers the
@@ -90,6 +93,7 @@ public static class AbacRuntimeExtension
         }
 
         services.TryAddScoped<IAbacReadFilterProvider, AbacReadFilterProvider>();
+        services.TryAddScoped<IEntityAccessPolicy, AbacOxQLAccessPolicy>();
         services.TryAddScoped<AbacBusGuard>();
         services.TryAddScoped<IAbacSignalRFilter, AbacSignalRBroadcastFilter>();
 
@@ -97,6 +101,10 @@ public static class AbacRuntimeExtension
         {
             if (!o.Filters.OfType<TypeFilterAttribute>().Any(f => f.ImplementationType == typeof(AbacAccessDeniedExceptionFilter)))
                 o.Filters.Add<AbacAccessDeniedExceptionFilter>();
+
+            if (!o.Filters.OfType<TypeFilterAttribute>().Any(f => f.ImplementationType == typeof(AbacWriteFilter)))
+                // Added by type, a filter takes its order from here, not from its own IOrderedFilter.
+                o.Filters.Add<AbacWriteFilter>(AbacWriteFilter.FilterOrder);
         });
 
         return services;

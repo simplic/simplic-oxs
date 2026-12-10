@@ -20,7 +20,7 @@ namespace Simplic.OxS.Server.Hosting.Test
         /// <summary>The models of the schema document, as the components of a service's document name them.</summary>
         private static readonly string[] Models =
         [
-            "OxSchemaApi", "OxSchemaConstraints", "OxSchemaDeprecation", "OxSchemaDiagnostic", "OxSchemaDiscriminator", "OxSchemaDocument", "OxSchemaEntityItem",
+            "OxSchemaApi", "OxSchemaConstraints", "OxSchemaDeprecation", "OxSchemaDiagnostic", "OxSchemaDiscriminator", "OxSchemaDocument", "OxSchemaDynamicEntities", "OxSchemaEntityItem",
             "OxSchemaEnumValue", "OxSchemaLimits", "OxSchemaOperation", "OxSchemaProperty", "OxSchemaReference", "OxSchemaReferenceCase", "OxSchemaReferenceCondition",
             "OxSchemaReferenceTarget", "OxSchemaRelation", "OxSchemaType", "OxSchemaValue", "OxSchemaVariant",
         ];
@@ -45,12 +45,12 @@ namespace Simplic.OxS.Server.Hosting.Test
             var described = members.Where(member => member.Schema["description"] is not null).ToList();
 
             Models.Should().OnlyContain(model => schemas[model]!["description"] != null);
-            members.Should().HaveCount(102);
-            described.Should().HaveCount(92);
+            members.Should().HaveCount(105);
+            described.Should().HaveCount(94);
 
             // A member that points to another model has no description of its own beside the pointer: the model's is its.
             members.Except(described).Select(member => $"{member.Model}.{member.Name}").Should().BeEquivalentTo(
-                "OxSchemaDocument.api", "OxSchemaDocument.limits", "OxSchemaProperty.of", "OxSchemaProperty.value", "OxSchemaProperty.references", "OxSchemaProperty.constraints",
+                "OxSchemaDocument.api", "OxSchemaDocument.limits", "OxSchemaDocument.dynamicEntities", "OxSchemaProperty.of", "OxSchemaProperty.value", "OxSchemaProperty.references", "OxSchemaProperty.constraints",
                 "OxSchemaProperty.deprecated", "OxSchemaProperty.relation", "OxSchemaReferenceCase.when", "OxSchemaType.discriminator");
             members.Except(described).Should().OnlyContain(member => member.Schema["$ref"] != null);
         }
@@ -88,7 +88,7 @@ namespace Simplic.OxS.Server.Hosting.Test
                 .OfType<string>()
                 .ToList();
 
-            all.Should().HaveCount(92 + 19);
+            all.Should().HaveCount(94 + 20);
 
             foreach (var description in all)
             {

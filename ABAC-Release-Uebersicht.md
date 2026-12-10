@@ -1,6 +1,6 @@
 # ABAC – Rollout-Übersicht über alle Services
 
-Stand: 2026-12-02. Ziel: ABAC in möglichst allen Services auf `master` (staging) nutzen.
+Stand: 2026-12-08 (Abschnitt 1; Abschnitte 2, 4 und 6: 2026-12-02). Ziel: ABAC in möglichst allen Services auf `master` (staging) nutzen.
 Grundlage: `origin/master` aller lokal geklonten `simplic-oxs-*`-Repos und die laufenden Deployments auf staging.
 
 Die Spalte **Org-Repos** zählt die Dateien, die `MongoOrganizationRepositoryBase` erwähnen. Sie ist
@@ -14,10 +14,12 @@ ABAC-gefiltert, die eigenen API-Endpunkte des Service aber nicht.
 
 | Service | Status |
 |---|---|
-| **simplic-oxs** (Framework) | ✅ ABAC-Pakete veröffentlicht: `Simplic.OxS.Server` und `Simplic.OxS.Data.MongoDB` `4.0.226.1105`, `Simplic.OxS.ABAC` `2.0.26.1105` |
+| **simplic-oxs** (Framework) | ✅ ABAC-Pakete veröffentlicht: Lesen, OxQL und Schreiben ab `Simplic.OxS.Server` `4.0.626.1208` und `Simplic.OxS.Data.MongoDB` `4.0.426.1208` |
 | **simplic-oxs-identity** | ✅ Policy-API, Feld-Mappings, Compiler (Quelle der Wahrheit) |
 | **simplic-oxs-search-v2** | ✅ filtert Suchtreffer aller Datentypen |
-| **simplic-oxs-logistics-v2** | ✅ alle 37 Repositories gefiltert (PR #646), auf staging getestet |
+| **simplic-oxs-logistics-v2** | ✅ Lesen auf staging getestet. Schreibrechte fertig auf `feature/abac-oxql`, noch nicht gemergt |
+| **simplic-oxs-contact** | ✅ Lesen auf staging getestet. Schreibrechte fertig auf `feature/abac`, noch nicht gemergt |
+| **simplic-oxs-contract** | ✅ Lesen auf staging getestet. Schreibrechte fertig auf `feature/abac`, noch nicht gemergt |
 
 Alle anderen Services nutzen ABAC noch nicht.
 
@@ -51,7 +53,10 @@ vor dieser Verschiebung.
 6. Direkte Collection-Zugriffe (`Collection.Find`, `FindOneAndUpdate`, `Aggregate`, `AsQueryable`) mit
    `ApplyAbacReadFilterAsync` bzw. dem Pipeline-Helfer absichern.
 7. Guard-Test (wie `RepositoryAbacReadActionTest`): Jedes Org-Repo hat eine Action.
-8. Auf staging prüfen, z. B. mit Abschnitt 5 bis 7 der [Tester-Anleitung](ABAC-Tester-Anleitung.md) für den Service.
+8. Schreibrechte: jeder Controller bekommt `[AbacWrite(…)]` mit `oxs:{service}.{typ}:write`, Ausnahmen `[AbacNoWrite("Grund")]`.
+   Direkte Schreibzugriffe auf die Collection mit `ApplyAbacWriteFilter` absichern. Guard-Test:
+   `AbacWriteFilter.FindUnprotectedEndpoints` ist leer (Konzept §7.7).
+9. Auf staging prüfen, z. B. mit Abschnitt 5 bis 7 der [Tester-Anleitung](ABAC-Tester-Anleitung.md) für den Service.
 
 Das Risiko für Kunden ist gering: Organisationen **ohne Policy** behalten vollen Zugriff (`AllowAllWhenEmpty`).
 Zero Trust greift erst, wenn eine Organisation eine Policy hat. Deren Policy muss dann den neuen Service mit erlauben.

@@ -256,7 +256,7 @@ namespace Simplic.OxS.Server.Hosting.Test
 
             Keys(schemas).Where(name => name.StartsWith("OxSchema", StringComparison.Ordinal)).Should().BeEquivalentTo(
             [
-                "OxSchemaDocument", "OxSchemaApi", "OxSchemaLimits", "OxSchemaDiagnostic", "OxSchemaType", "OxSchemaProperty", "OxSchemaEntityItem",
+                "OxSchemaDocument", "OxSchemaApi", "OxSchemaLimits", "OxSchemaDynamicEntities", "OxSchemaDiagnostic", "OxSchemaType", "OxSchemaProperty", "OxSchemaEntityItem",
                 "OxSchemaOperation", "OxSchemaEnumValue", "OxSchemaValue", "OxSchemaConstraints", "OxSchemaDeprecation", "OxSchemaDiscriminator",
                 "OxSchemaVariant", "OxSchemaRelation", "OxSchemaReference", "OxSchemaReferenceCase", "OxSchemaReferenceCondition", "OxSchemaReferenceTarget",
             ]);

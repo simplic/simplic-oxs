@@ -40,10 +40,10 @@ public sealed class OxQLScopeProvider(IRequestContext requestContext) : IOxQLSco
     /// The request context's user and organisation where it holds either; else what the request
     /// says by the filter's rules, which is what the filter fills the context with.
     /// </summary>
-    private (Guid? UserId, Guid? OrganizationId) Identity(HttpContext? httpContext)
+    private (Guid? UserId, Guid? OrganizationId, Guid? OrganizationSiteId) Identity(HttpContext? httpContext)
     {
-        if (httpContext is null || requestContext.UserId is not null || requestContext.OrganizationId is not null)
-            return (requestContext.UserId, requestContext.OrganizationId);
+        if (httpContext is null || requestContext.UserId is not null || requestContext.OrganizationId is not null || requestContext.OrganizationSiteId is not null)
+            return (requestContext.UserId, requestContext.OrganizationId, requestContext.OrganizationSiteId);
 
         return RequestIdentity.Read(httpContext, forwardedHeaders: RequestIdentity.InternalKeyAdmitted(httpContext)) ?? default;
     }

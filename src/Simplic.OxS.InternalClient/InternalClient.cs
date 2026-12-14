@@ -46,6 +46,7 @@ namespace Simplic.OxS.InternalClient
         {
             client.DefaultRequestHeaders.Remove(Constants.HttpHeaderUserIdKey);
             client.DefaultRequestHeaders.Remove(Constants.HttpHeaderOrganizationIdKey);
+            client.DefaultRequestHeaders.Remove(Constants.HttpHeaderOrganizationSiteIdKey);
             client.DefaultRequestHeaders.Remove(Constants.HttpHeaderCorrelationIdKey);
 
             // Set context header
@@ -54,6 +55,9 @@ namespace Simplic.OxS.InternalClient
 
             if (requestContext.OrganizationId != null)
                 client.DefaultRequestHeaders.Add(Constants.HttpHeaderOrganizationIdKey, $"{requestContext.OrganizationId}");
+
+            if (requestContext.OrganizationSiteId != null)
+                client.DefaultRequestHeaders.Add(Constants.HttpHeaderOrganizationSiteIdKey, $"{requestContext.OrganizationSiteId}");
 
             if (requestContext.CorrelationId != null)
                 client.DefaultRequestHeaders.Add(Constants.HttpHeaderCorrelationIdKey, $"{requestContext.CorrelationId}");

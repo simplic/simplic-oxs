@@ -147,5 +147,6 @@ public class MockRequestContext : IRequestContext
 {
     public Guid? OrganizationId { get; set; } = Guid.NewGuid();
     public Guid? UserId { get; set; } = Guid.NewGuid();
+    public Guid? OrganizationSiteId { get; set; } = Guid.NewGuid();
     public Guid? CorrelationId { get; set; } = Guid.NewGuid();
 }

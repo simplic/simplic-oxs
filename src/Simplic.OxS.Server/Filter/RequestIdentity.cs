@@ -26,9 +26,9 @@ namespace Simplic.OxS.Server.Filter
         /// internal key scheme are not read: they say who the request is made for only once
         /// the key was checked, and every caller passes <see cref="InternalKeyAdmitted"/>.
         /// </summary>
-        internal static (Guid? UserId, Guid? OrganizationId)? Read(HttpContext httpContext, bool forwardedHeaders)
+        internal static (Guid? UserId, Guid? OrganizationId, Guid? OrganizationSiteId)? Read(HttpContext httpContext, bool forwardedHeaders)
         {
-            (Guid? UserId, Guid? OrganizationId)? identity = null;
+            (Guid? UserId, Guid? OrganizationId, Guid? OrganizationSiteId)? identity = null;
 
             var scheme = httpContext.Request.Headers.Authorization.ToString().Split(" ")[0].ToLower();
 
@@ -39,7 +39,8 @@ namespace Simplic.OxS.Server.Filter
             {
                 identity = (
                     RequestContextActionFilter.GetFromHeader(httpContext, Constants.HttpHeaderUserIdKey),
-                    RequestContextActionFilter.GetFromHeader(httpContext, Constants.HttpHeaderOrganizationIdKey));
+                    RequestContextActionFilter.GetFromHeader(httpContext, Constants.HttpHeaderOrganizationIdKey),
+                    RequestContextActionFilter.GetFromHeader(httpContext, Constants.HttpHeaderOrganizationSiteIdKey));
             }
 
             if (httpContext.Request.Headers.TryGetValue(Constants.HttpHeaderApiKey, out var apiKey) && !string.IsNullOrEmpty(apiKey))
@@ -51,8 +52,8 @@ namespace Simplic.OxS.Server.Filter
         /// <summary>Whether the request presented the host's internal key and the key was checked.</summary>
         internal static bool InternalKeyAdmitted(HttpContext httpContext) => AuthorizeInternalApiKeyAttribute.IsAdmitted(httpContext);
 
-        private static (Guid? UserId, Guid? OrganizationId) FromClaims(HttpContext httpContext) =>
-            (Claim(httpContext, "Id"), Claim(httpContext, "OId"));
+        private static (Guid? UserId, Guid? OrganizationId, Guid? OrganizationSiteId) FromClaims(HttpContext httpContext) =>
+            (Claim(httpContext, "Id"), Claim(httpContext, "OId"), Claim(httpContext, "OSiteId"));
 
         private static Guid? Claim(HttpContext httpContext, string type)
         {

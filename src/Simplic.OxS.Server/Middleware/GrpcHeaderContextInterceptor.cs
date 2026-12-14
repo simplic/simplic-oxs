@@ -120,6 +120,7 @@ public class GrpcHeaderContextInterceptor(IServiceScopeFactory scopeFactory, ILo
             var metadata = context.RequestHeaders;
             var userIdHeader = metadata.GetValue(Constants.HttpHeaderUserIdKey);
             var organizationIdHeader = metadata.GetValue(Constants.HttpHeaderOrganizationIdKey);
+            var organizationSiteIdHeader = metadata.GetValue(Constants.HttpHeaderOrganizationSiteIdKey);
             var correlationIdHeader = metadata.GetValue(Constants.HttpHeaderCorrelationIdKey);
 
             // Parse header values to GUIDs
@@ -133,6 +134,12 @@ public class GrpcHeaderContextInterceptor(IServiceScopeFactory scopeFactory, ILo
             if (!string.IsNullOrEmpty(organizationIdHeader) && Guid.TryParse(organizationIdHeader, out var parsedOrganizationId))
             {
                 organizationId = parsedOrganizationId;
+            }
+
+            Guid? organizationSiteId = null;
+            if (!string.IsNullOrEmpty(organizationSiteIdHeader) && Guid.TryParse(organizationSiteIdHeader, out var parsedOrganizationSiteId))
+            {
+                organizationSiteId = parsedOrganizationSiteId;
             }
 
             Guid? correlationId = null;
@@ -151,6 +158,7 @@ public class GrpcHeaderContextInterceptor(IServiceScopeFactory scopeFactory, ILo
             {
                 requestContext.UserId = userId;
                 requestContext.OrganizationId = organizationId;
+                requestContext.OrganizationSiteId = organizationSiteId;
                 requestContext.CorrelationId = correlationId;
             }
         }

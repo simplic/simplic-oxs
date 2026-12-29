@@ -26,6 +26,11 @@
         public const string HttpHeaderOrganizationIdKey = "OrganizationId";
 
         /// <summary>
+        /// The name/key of the http-header for the organization site id
+        /// </summary>
+        public const string HttpHeaderOrganizationSiteIdKey = "OrganizationSiteId";
+
+        /// <summary>
         /// Gets or sets the name/key of the http-header for the correlation id
         /// </summary>
         public const string HttpHeaderCorrelationIdKey = "X-Correlation-ID";

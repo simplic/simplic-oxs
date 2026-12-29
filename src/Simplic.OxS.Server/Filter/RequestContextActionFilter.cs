@@ -35,6 +35,7 @@ namespace Simplic.OxS.Server.Filter
             {
                 requestContext.UserId = identity.UserId;
                 requestContext.OrganizationId = identity.OrganizationId;
+                requestContext.OrganizationSiteId = identity.OrganizationSiteId;
             }
         }
 

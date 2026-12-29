@@ -17,6 +17,11 @@
         public Guid? OrganizationId { get; set; }
 
         /// <summary>
+        /// Gets or sets the current organization site id
+        /// </summary>
+        public Guid? OrganizationSiteId { get; set; }
+
+        /// <summary>
         /// Gets or sets the current context/correlation id.
         /// </summary>
         public Guid? CorrelationId { get; set; }

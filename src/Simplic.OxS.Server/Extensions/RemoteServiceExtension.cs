@@ -125,6 +125,9 @@ internal class RemoteServiceInvoker(IDistributedCache distributedCache
                     { Constants.HttpAuthorizationSchemeInternalKey, settings.Value.InternalApiKey }
                 };
 
+        if (requestContext.OrganizationSiteId is { } organizationSiteId)
+            headers.Add(Constants.HttpHeaderOrganizationSiteIdKey, organizationSiteId.ToString());
+
         var options = new CallOptions(headers);
 
         // 4.  Fire the RPC and await the protobuf reply

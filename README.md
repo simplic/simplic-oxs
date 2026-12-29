@@ -2,9 +2,8 @@
 
 ## Logging and monitoring (Server 3.2)
 
-`Simplic.OxS.Server` now imports `Simplic.OxS.Logging.Extension` 1.1.126.1228 from
-[`simplic-oxs-logging`](https://github.com/simplic/simplic-oxs-logging). Bootstrap registers the
-extension and HTTP error-payload middleware. The old framework logging/telemetry names have
+`Simplic.OxS.Server` now imports `Simplic.OxS.Logging.Extension` 1.1.126.1228. Bootstrap registers
+the extension and HTTP error-payload middleware. The old framework logging/telemetry names have
 been removed; upgrading services and shared libraries must use the extracted types directly.
 
 | Previous framework type | Extracted type |
@@ -23,7 +22,9 @@ Set `Monitoring:LoggingExporter`, `Monitoring:MetricsExporter`, and
 `Monitoring:TracingExporter` to `otlp` to send all three signals to your OpenTelemetry
 Collector. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the Collector's reachable endpoint
 and `OTEL_EXPORTER_OTLP_PROTOCOL` to `grpc` for a gRPC endpoint. Without an endpoint
-override, the SDK defaults to `localhost:4317`.
+override, the SDK defaults to `localhost:4317`. See the public
+[OpenTelemetry .NET exporter guide](https://opentelemetry.io/docs/languages/dotnet/exporters/)
+for OTLP configuration.
 
 Replace `aws` with `otlp` and `console,aws` with `console,otlp` before upgrading.
 The Collector owns AWS authentication and export destinations, not the application.

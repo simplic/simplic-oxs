@@ -44,6 +44,19 @@ namespace Simplic.OxS.Server.OxSchema
         public bool RequireAuthorization { get; set; }
 
         /// <summary>
+        /// The namespace and the name prefix of the service's dynamic entities, which the
+        /// document announces (<see cref="OxSchemaBuildOptions.DynamicEntities"/>); null for a
+        /// service that has none. Read-only for a service: the host sets it from the source and
+        /// the prefix the service names in <c>Bootstrap.ConfigureDynamicEntities</c>, so a
+        /// service without a source announces none and a service with one always announces
+        /// both.
+        /// </summary>
+        public OxSchemaDynamicEntities? DynamicEntities { get; internal set; }
+
+        /// <summary>Every id an entity of the service retired (<see cref="RetireEntityId"/>), normalised.</summary>
+        internal IEnumerable<string> RetiredIds => retired.Values.SelectMany(ids => ids);
+
+        /// <summary>
         /// Declares that <paramref name="currentId"/> replaced <paramref name="retiredIds"/>. The
         /// retired ids are published as aliases of the entity, normalised the way every entity id
         /// is, so a persisted configuration that still holds one keeps resolving.
@@ -146,6 +159,7 @@ namespace Simplic.OxS.Server.OxSchema
                 EnvironmentName = EnvironmentName,
                 ContinuousIntegration = ContinuousIntegration,
                 RequireAuthorization = RequireAuthorization,
+                DynamicEntities = DynamicEntities,
                 RetiredEntityIds = new Dictionary<string, IReadOnlyList<string>>(retired, StringComparer.Ordinal),
                 ReferenceDeclarations = Snapshot(references),
             };

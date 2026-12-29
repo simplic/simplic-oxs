@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
+using OxQL.AspNetCore.Dynamic;
 using OxQL.Model.Addon;
+using OxQL.Model.Dynamic;
 using Simplic.OxS.Server.Extensions;
 using Simplic.OxS.Server.OxQL;
 using Simplic.OxS.Server.OxSchema;
@@ -11,11 +13,12 @@ using Simplic.OxS.Server.OxSchema;
 namespace Simplic.OxS.Server.Controller
 {
     /// <summary>
-    /// Serves the schema document under <c>GET /schema</c> and the organisation's addon
-    /// definitions under <c>GET /schema/addons</c>. The document is organisation-independent
-    /// and anonymous unless the host requires authorization for it
-    /// (<see cref="OxSchemaBuildOptions.RequireAuthorization"/>); the definitions are per
-    /// organisation and need the caller's.
+    /// Serves the schema document under <c>GET /schema</c>, the organisation's addon
+    /// definitions under <c>GET /schema/addons</c> and, on a service that has dynamic entities,
+    /// the organisation's under <c>GET /schema/entities</c>. The document is
+    /// organisation-independent and anonymous unless the host requires authorization for it
+    /// (<see cref="OxSchemaBuildOptions.RequireAuthorization"/>); the definitions and the
+    /// dynamic entities are per organisation and need the caller's.
     /// <para>
     /// Both bodies are written in the content coding the caller accepts (<c>Accept-Encoding</c>:
     /// Brotli, else gzip; none without the header), the document from a body coded once.
@@ -37,6 +40,9 @@ namespace Simplic.OxS.Server.Controller
     {
         /// <summary>What the problem of <c>GET /schema/addons</c> says on a host that is configured with no database.</summary>
         internal const string NoDatabase = "This service holds no addon definitions: it is configured with no database (the MongoDB section).";
+
+        /// <summary>What the problem of <c>GET /schema/entities</c> says where the route is mapped on a host that has no dynamic entities.</summary>
+        internal const string NoDynamicEntities = "This service has no dynamic entities.";
 
         private readonly OxSchemaRegistry registry;
         private readonly IAddonDefinitionSource? addons;
@@ -85,7 +91,7 @@ namespace Simplic.OxS.Server.Controller
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ProblemJson, Description = "The service requires authorization for the document and the request carries no credentials.")]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ProblemJson, Description = "The service requires authorization for the document and the caller may not read it.")]
         public IActionResult Get(CancellationToken ct) =>
-            Serve(registry.Body, registry.ETag, registry.Coded);
+            Serve(registry.Body, registry.ETag, Revalidated, registry.Coded);
 
         /// <summary>The addon definitions of the caller's organisation, per entity that takes them.</summary>
         /// <param name="ct">Ends the request when the caller gives up.</param>
@@ -112,7 +118,38 @@ namespace Simplic.OxS.Server.Controller
 
             var result = await AddonDescriptors.BuildAsync(registry.Model, source, organisation, ct);
 
-            return Serve(result.Body, result.ETag);
+            return Serve(result.Body, result.ETag, AskedEveryTime);
+        }
+
+        /// <summary>The dynamic entities of the caller's organisation.</summary>
+        /// <param name="ct">Ends the request when the caller gives up.</param>
+        [HttpGet("entities")]
+        [Authorize]
+        [EndpointSummary("The dynamic entities of the caller's organisation.")]
+        [EndpointDescription(
+            "Answers the entities the users of the caller's organisation defined at run time, and the structural types those entities hold, as pool entries in the schema document's format: "
+            + "what a query can read of them, under the ids a query names them by. They are not in the schema document, which is the same for every organisation; "
+            + "an organisation that defines none gets an empty `types`. `revision` names the content of `types`, and an explain answer names the same value as `revision.entities`, "
+            + "so a caller that holds another revision reads the route again. The route exists on a service whose schema document carries `dynamicEntities`. The format is described in " + Documentation + ".")]
+        [DescribedRoute(Conditional = true, AnswerExample = DescribedRouteExamples.SchemaEntities)]
+        [ProducesResponseType(typeof(OxSchemaEntitySet), StatusCodes.Status200OK, Json, Description = "The organisation's dynamic entities.")]
+        [ProducesResponseType(StatusCodes.Status304NotModified, Description = "The answer the caller holds (`If-None-Match`) is the current one.")]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized, ProblemJson, Description = "The request carries no credentials.")]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden, ProblemJson, Description = "The request belongs to no organisation.")]
+        public async Task<IActionResult> GetEntitiesAsync(CancellationToken ct)
+        {
+            if (requestContext.OrganizationId is not { } organisation)
+                return StatusCode(StatusCodes.Status403Forbidden);
+
+            // A host maps the route only where it registered both (Bootstrap.ConfigureDynamicEntities).
+            if (HttpContext.RequestServices.GetService<DynamicEntityModels>() is not { } models
+                || HttpContext.RequestServices.GetService<IDynamicEntitySource>() is not { } source)
+                return Problem(detail: NoDynamicEntities, statusCode: StatusCodes.Status404NotFound, title: "Not Found");
+
+            // The composition the organisation's queries bind against, so the revision here is the one explain names.
+            var result = DynamicEntityDocument.Build(await models.ForAsync(source, organisation, ct));
+
+            return Serve(result.Body, result.ETag, AskedEveryTime);
         }
 
         /// <summary>
@@ -124,16 +161,41 @@ namespace Simplic.OxS.Server.Controller
                 ? source
                 : null;
 
-        private IActionResult Serve(byte[] body, string etag, Func<string, byte[]>? coded = null)
+        /// <summary>
+        /// What a cache may do with the document, which does not change while the service
+        /// runs: keep it for its caller, and ask once it holds it to be stale.
+        /// </summary>
+        private const string Revalidated = "private, must-revalidate";
+
+        /// <summary>
+        /// What a cache may do with an answer that is an organisation's and changes while the
+        /// service runs (the addon definitions, the dynamic entities): keep it, and never reuse
+        /// it without asking. <c>must-revalidate</c> alone binds a cache only once the answer is
+        /// stale, and an answer without a lifetime is fresh for as long as the cache guesses.
+        /// </summary>
+        private const string AskedEveryTime = "private, no-cache";
+
+        /// <summary>Answers a finished body, or 304 to a caller that holds it (<c>If-None-Match</c>).</summary>
+        /// <param name="body">The body.</param>
+        /// <param name="etag">Its entity tag, quoted.</param>
+        /// <param name="cacheControl">What a cache may do with the answer.</param>
+        /// <param name="coded">The body in a content coding, where it is held coded.</param>
+        private IActionResult Serve(byte[] body, string etag, string cacheControl, Func<string, byte[]>? coded = null)
         {
             var tag = new EntityTagHeaderValue(etag);
 
-            Response.Headers.CacheControl = "private, must-revalidate";
+            Response.Headers.CacheControl = cacheControl;
             Response.Headers.ETag = etag;
 
             // Weak comparison, as If-None-Match requires: a proxy may weaken the tag and it must still match.
             if (Request.GetTypedHeaders().IfNoneMatch.Any(candidate => candidate.Equals(EntityTagHeaderValue.Any) || candidate.Compare(tag, useStrongComparison: false)))
+            {
+                // What the 200 would carry: the body is written in the coding the caller accepts,
+                // and a cache that stores the answer per coding has to hear it here as well.
+                Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
+
                 return StatusCode(StatusCodes.Status304NotModified);
+            }
 
             return new CodedJson(body, coded);
         }

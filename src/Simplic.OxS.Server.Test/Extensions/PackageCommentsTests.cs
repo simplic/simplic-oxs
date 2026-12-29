@@ -33,8 +33,8 @@ namespace Simplic.OxS.Server.Test.Extensions
         public void TheDescribedModels_AreTheOnesTheSchemaRoutesAnswerWith()
         {
             PackageComments.Models.Select(model => model.Name).Should().BeEquivalentTo(
-                "OxSchemaApi", "OxSchemaConstraints", "OxSchemaDeprecation", "OxSchemaDiagnostic", "OxSchemaDiscriminator", "OxSchemaDocument", "OxSchemaEntityItem",
-                "OxSchemaEnumValue", "OxSchemaLimits", "OxSchemaOperation", "OxSchemaProperty", "OxSchemaReference", "OxSchemaReferenceCase", "OxSchemaReferenceCondition",
+                "OxSchemaApi", "OxSchemaConstraints", "OxSchemaDeprecation", "OxSchemaDiagnostic", "OxSchemaDiscriminator", "OxSchemaDocument", "OxSchemaDynamicEntities",
+                "OxSchemaEntityItem", "OxSchemaEntitySet", "OxSchemaEnumValue", "OxSchemaLimits", "OxSchemaOperation", "OxSchemaProperty", "OxSchemaReference", "OxSchemaReferenceCase", "OxSchemaReferenceCondition",
                 "OxSchemaReferenceTarget", "OxSchemaRelation", "OxSchemaType", "OxSchemaValue", "OxSchemaVariant");
         }
 
@@ -51,10 +51,11 @@ namespace Simplic.OxS.Server.Test.Extensions
 
             taken.Where(id => id.StartsWith("T:", StringComparison.Ordinal)).Select(id => id[2..]).Should().BeEquivalentTo(models);
             taken.Where(id => id.StartsWith("P:", StringComparison.Ordinal)).Select(id => id.Substring(2, id.LastIndexOf('.') - 2)).Should().OnlyContain(declaring => models.Contains(declaring));
-            taken.Where(id => id.StartsWith("P:", StringComparison.Ordinal)).Should().HaveCount(102);
+            taken.Where(id => id.StartsWith("P:", StringComparison.Ordinal)).Should().HaveCount(108);
             taken.Where(id => id.StartsWith("M:", StringComparison.Ordinal)).Should().BeEquivalentTo(
                 $"M:{typeof(SchemaController).FullName}.Get(System.Threading.CancellationToken)",
-                $"M:{typeof(SchemaController).FullName}.GetAddonsAsync(System.Threading.CancellationToken)");
+                $"M:{typeof(SchemaController).FullName}.GetAddonsAsync(System.Threading.CancellationToken)",
+                $"M:{typeof(SchemaController).FullName}.GetEntitiesAsync(System.Threading.CancellationToken)");
             taken.Should().OnlyContain(id => id.StartsWith("T:", StringComparison.Ordinal) || id.StartsWith("P:", StringComparison.Ordinal) || id.StartsWith("M:", StringComparison.Ordinal));
         }
 

@@ -41,12 +41,19 @@ namespace Simplic.OxS.Server.OxSchema
         [JsonPropertyOrder(4)]
         public required OxSchemaLimits Limits { get; init; }
 
-        /// <summary>What the build could not describe. Absent on a clean build, so an incomplete document is distinguishable from an empty service.</summary>
+        /// <summary>
+        /// Present on a service that has dynamic entities, which its users define at run time per organisation, and absent on
+        /// every other. Those entities are not in <c>types</c>: <c>GET /schema/entities</c> answers the calling organisation's.
+        /// </summary>
         [JsonPropertyOrder(5)]
+        public OxSchemaDynamicEntities? DynamicEntities { get; init; }
+
+        /// <summary>What the build could not describe. Absent on a clean build, so an incomplete document is distinguishable from an empty service.</summary>
+        [JsonPropertyOrder(6)]
         public IReadOnlyList<OxSchemaDiagnostic>? Diagnostics { get; init; }
 
         /// <summary>The type pool, entities and structural types in one map keyed by id. The ordinal sort is a rule of the canonical form.</summary>
-        [JsonPropertyOrder(6)]
+        [JsonPropertyOrder(7)]
         public required ImmutableSortedDictionary<string, OxSchemaType> Types { get; init; }
     }
 

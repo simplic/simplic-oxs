@@ -51,10 +51,16 @@ namespace Simplic.OxS.Server.Test.OxSchema
         {
             var registry = SchemaBuild.Degraded;
 
-            var answer = Endpoint(registry, registry.ETag).Get(CancellationToken.None);
+            var endpoint = Endpoint(registry, registry.ETag);
+            var answer = endpoint.Get(CancellationToken.None);
 
             answer.Should().BeOfType<StatusCodeResult>()
                 .Which.StatusCode.Should().Be(StatusCodes.Status304NotModified);
+
+            // What the 200 carries: the tag, the cache directive and the header the body's coding depends on.
+            endpoint.Response.Headers.ETag.ToString().Should().Be(registry.ETag);
+            endpoint.Response.Headers.CacheControl.ToString().Should().Be("private, must-revalidate");
+            endpoint.Response.Headers.Vary.ToString().Should().Be("Accept-Encoding");
         }
 
         [Fact]

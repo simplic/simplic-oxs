@@ -14,6 +14,21 @@ namespace Simplic.OxS.Server
     public class AuthorizeInternalApiKeyAttribute : Attribute, IAsyncActionFilter, IOrderedFilter
     {
         /// <summary>
+        /// The <see cref="Microsoft.AspNetCore.Http.HttpContext.Items"/> key under which this attribute notes that
+        /// the request presented the host's internal key and the key was checked.
+        /// </summary>
+        public const string AdmittedItemKey = "Simplic.OxS.InternalKeyAdmitted";
+
+        /// <summary>
+        /// Whether <paramref name="httpContext"/> belongs to a request admitted by this attribute (a service-to-service
+        /// call with a valid internal key). <c>false</c> without an HTTP context.
+        /// </summary>
+        /// <param name="httpContext">The current HTTP context, or <c>null</c></param>
+        /// <returns>True when the internal key was checked for this request</returns>
+        public static bool IsAdmitted(Microsoft.AspNetCore.Http.HttpContext? httpContext)
+            => httpContext?.Items.ContainsKey(AdmittedItemKey) == true;
+
+        /// <summary>
         /// Runs before every other action filter, <c>[ApiController]</c>'s model-state check
         /// included, so a caller without the key is answered 401 whatever its body holds.
         /// </summary>
@@ -70,7 +85,7 @@ namespace Simplic.OxS.Server
             }
 
             // The key was checked: the forwarded headers say who the call is made for.
-            context.HttpContext.Items[Filter.RequestIdentity.InternalKeyAdmittedItem] = true;
+            context.HttpContext.Items[AdmittedItemKey] = true;
 
             await next();
         }

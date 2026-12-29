@@ -66,10 +66,10 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.0" />
     <PackageReference Include="Simplic.OxS.Logging.Extension" Version="1.1.126.1228" />
-    <PackageReference Include="OxQL.AspNetCore" Version="2.1.426.1014" />
-    <PackageReference Include="OxQL.Model" Version="2.1.326.1028" />
-    <PackageReference Include="OxQL.Core" Version="2.1.626.1028" />
-    <PackageReference Include="OxQL.Mongo" Version="2.1.526.1028" />
+    <PackageReference Include="OxQL.AspNetCore" Version="2.1.626.1209" />
+    <PackageReference Include="OxQL.Model" Version="2.1.426.1209" />
+    <PackageReference Include="OxQL.Core" Version="2.1.826.1209" />
+    <PackageReference Include="OxQL.Mongo" Version="2.1.726.1209" />
     <PackageReference Include="OxQL.Studio" Version="2.1.126.1012" />
     <PackageReference Include="Simplic.OxS.Identity.Extension" Version="1.0.325.204" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.0.1" />
@@ -77,6 +77,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Simplic.OxS.ABAC\Simplic.OxS.ABAC.csproj" />
     <ProjectReference Include="..\Simplic.OxS.Cache.Redis\Simplic.OxS.Cache.Redis.csproj" />
     <ProjectReference Include="..\Simplic.OxS.Cache.Service\Simplic.OxS.Cache.Service.csproj" />
     <ProjectReference Include="..\Simplic.OxS.Data.MongoDB\Simplic.OxS.Data.MongoDB.csproj" />

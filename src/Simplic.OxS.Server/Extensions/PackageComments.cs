@@ -38,7 +38,7 @@ namespace Simplic.OxS.Server.Extensions
         internal const string FileName = "Simplic.OxS.Server.xml";
 
         /// <summary>The models the schema routes answer with: the roots every described model is reached from.</summary>
-        private static readonly Type[] Roots = [typeof(OxSchemaDocument), typeof(OxSchemaProperty)];
+        private static readonly Type[] Roots = [typeof(OxSchemaDocument), typeof(OxSchemaProperty), typeof(OxSchemaEntitySet)];
 
         /// <summary>The controllers whose actions are described.</summary>
         private static readonly Type[] Routes = [typeof(SchemaController)];

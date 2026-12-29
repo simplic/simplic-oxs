@@ -60,11 +60,17 @@ namespace Simplic.OxS.Server.Hosting.Test.Fixtures
         public static readonly Guid User = Guid.Parse("2a9c4f10-6d3e-4b7a-8c21-0f1e2d3c4b5a");
 
         /// <summary>A bearer token of a user of <see cref="Organisation"/>, signed with the host's secret.</summary>
-        public static string Bearer()
+        public static string Bearer() => Bearer(Organisation);
+
+        /// <summary>A bearer token of a user of the given organisation, or of none, signed with the host's secret.</summary>
+        public static string Bearer(Guid? organisation)
         {
             var key = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(BootstrapHost.SigningSecret));
+            Claim[] claims = organisation is { } id
+                ? [new Claim("Id", User.ToString()), new Claim("OId", id.ToString())]
+                : [new Claim("Id", User.ToString())];
             var token = new JwtSecurityToken(
-                claims: [new Claim("Id", User.ToString()), new Claim("OId", Organisation.ToString())],
+                claims: claims,
                 expires: DateTime.UtcNow.AddMinutes(5),
                 signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
 

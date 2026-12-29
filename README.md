@@ -1,6 +1,6 @@
 # simplic-oxs
 
-## Logging and monitoring (Server 3.2)
+## Logging and monitoring (Server 5.0)
 
 `Simplic.OxS.Server` now imports `Simplic.OxS.Logging.Extension` 1.1.126.1228. Bootstrap registers
 the extension and HTTP error-payload middleware. The old framework logging/telemetry names have
@@ -10,8 +10,8 @@ been removed; upgrading services and shared libraries must use the extracted typ
 |---|---|
 | `Simplic.OxS.Server.Extensions.LoggingExtension` | `Simplic.OxS.Logging.Extension.LoggingExtension` |
 | `Simplic.OxS.Server.Settings.MonitoringSettings` | `Simplic.OxS.Logging.Extension.MonitoringSettings` |
-| `Simplic.OxS.Server.Telemetry.TelemetryService` | `Simplic.OxS.Logging.Telemetry.TelemetryService` |
-| `Simplic.OxS.Server.Middleware.TelemetryMiddleware` | `Simplic.OxS.Logging.Telemetry.TelemetryMiddleware` |
+| `Simplic.OxS.Server.Telemetry.TelemetryService` | `Simplic.OxS.Logging.Extension.Telemetry.TelemetryService` |
+| `Simplic.OxS.Server.Middleware.TelemetryMiddleware` | `Simplic.OxS.Logging.Extension.Telemetry.TelemetryMiddleware` |
 | `Simplic.OxS.Server.Themes.ColorUtil` | `Simplic.OxS.Logging.Extension.Themes.ColorUtil` |
 
 Update namespace imports, options/DI registrations and middleware references as needed.

@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <Version>4.0.926.1210</Version>
+    <Version>5.0.0.0</Version>
   </PropertyGroup>
   
   <ItemGroup>
@@ -42,18 +42,14 @@
       <_QueryApiComments Include="@(_QueryApiAssembly->'%(RootDir)%(Directory)%(Filename).xml')" />
       <_QueryApiPin Include="@(PackageReference)" Condition="'%(PackageReference.Identity)' == 'OxQL.AspNetCore'" />
     </ItemGroup>
-    <Error Condition="'@(_QueryApiAssembly)' == ''"
-           Text="The package cannot be packed without the comments of the query engine: no reference resolves to OxQL.AspNetCore.dll." />
-    <Error Condition="'%(_QueryApiAssembly.NuGetPackageVersion)' != '@(_QueryApiPin->'%(Version)')'"
-           Text="The package cannot be packed: OxQL.AspNetCore resolves to %(_QueryApiAssembly.NuGetPackageVersion), and the project references @(_QueryApiPin->'%(Version)'). The comments would be those of another version than the one the package names." />
-    <Error Condition="!Exists('%(_QueryApiComments.FullPath)')"
-           Text="The package cannot be packed without the comments of the query engine: %(_QueryApiComments.FullPath) does not exist. Restore the project with documentation files (NUGET_XMLDOC_MODE unset or 'none') and pack again." />
+    <Error Condition="'@(_QueryApiAssembly)' == ''" Text="The package cannot be packed without the comments of the query engine: no reference resolves to OxQL.AspNetCore.dll." />
+    <Error Condition="'%(_QueryApiAssembly.NuGetPackageVersion)' != '@(_QueryApiPin->'%(Version)')'" Text="The package cannot be packed: OxQL.AspNetCore resolves to %(_QueryApiAssembly.NuGetPackageVersion), and the project references @(_QueryApiPin->'%(Version)'). The comments would be those of another version than the one the package names." />
+    <Error Condition="!Exists('%(_QueryApiComments.FullPath)')" Text="The package cannot be packed without the comments of the query engine: %(_QueryApiComments.FullPath) does not exist. Restore the project with documentation files (NUGET_XMLDOC_MODE unset or 'none') and pack again." />
     <PropertyGroup>
       <!-- NormalizePath joins the two and writes the separators of the machine that packs, whichever the property was written with. -->
       <_PackageComments>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DocumentationFile)'))</_PackageComments>
     </PropertyGroup>
-    <Error Condition="'$(DocumentationFile)' == '' Or !Exists('$(_PackageComments)')"
-           Text="The package cannot be packed without its own comments: $(_PackageComments) does not exist. Build the project with GenerateDocumentationFile and pack again." />
+    <Error Condition="'$(DocumentationFile)' == '' Or !Exists('$(_PackageComments)')" Text="The package cannot be packed without its own comments: $(_PackageComments) does not exist. Build the project with GenerateDocumentationFile and pack again." />
     <ItemGroup>
       <TfmSpecificPackageFile Include="@(_QueryApiComments);$(_PackageComments)" PackagePath="build/;buildTransitive/" />
     </ItemGroup>
@@ -69,23 +65,12 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.0" />
-    <PackageReference Include="OpenTelemetry.Api.ProviderBuilderExtensions" Version="1.14.0" />
-    <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.14.0" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.14.0" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.14.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.14.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.14.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.14.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Process" Version="1.14.0-beta.1" />
+    <PackageReference Include="Simplic.OxS.Logging.Extension" Version="1.1.126.1228" />
     <PackageReference Include="OxQL.AspNetCore" Version="2.1.626.1209" />
     <PackageReference Include="OxQL.Model" Version="2.1.426.1209" />
     <PackageReference Include="OxQL.Core" Version="2.1.826.1209" />
     <PackageReference Include="OxQL.Mongo" Version="2.1.726.1209" />
     <PackageReference Include="OxQL.Studio" Version="2.1.126.1012" />
-    <PackageReference Include="Serilog" Version="4.3.0" />
-    <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
-    <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
-    <PackageReference Include="Serilog.Sinks.OpenTelemetry" Version="4.2.0" />
     <PackageReference Include="Simplic.OxS.Identity.Extension" Version="1.0.325.204" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.0.1" />
     <PackageReference Include="AutoMapper" Version="14.0.0" />

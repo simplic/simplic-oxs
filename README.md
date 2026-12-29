@@ -1,5 +1,42 @@
 # simplic-oxs
 
+## Logging and monitoring (Server 5.0)
+
+`Simplic.OxS.Server` now imports `Simplic.OxS.Logging.Extension` 1.1.126.1228. Bootstrap registers
+the extension and HTTP error-payload middleware. The old framework logging/telemetry names have
+been removed; upgrading services and shared libraries must use the extracted types directly.
+
+| Previous framework type | Extracted type |
+|---|---|
+| `Simplic.OxS.Server.Extensions.LoggingExtension` | `Simplic.OxS.Logging.Extension.LoggingExtension` |
+| `Simplic.OxS.Server.Settings.MonitoringSettings` | `Simplic.OxS.Logging.Extension.MonitoringSettings` |
+| `Simplic.OxS.Server.Telemetry.TelemetryService` | `Simplic.OxS.Logging.Extension.Telemetry.TelemetryService` |
+| `Simplic.OxS.Server.Middleware.TelemetryMiddleware` | `Simplic.OxS.Logging.Extension.Telemetry.TelemetryMiddleware` |
+| `Simplic.OxS.Server.Themes.ColorUtil` | `Simplic.OxS.Logging.Extension.Themes.ColorUtil` |
+
+Update namespace imports, options/DI registrations and middleware references as needed.
+Rebuild shared libraries that referenced the removed types. Bootstrap still configures
+technical logging automatically.
+
+Set `Monitoring:LoggingExporter`, `Monitoring:MetricsExporter`, and
+`Monitoring:TracingExporter` to `otlp` to send all three signals to your OpenTelemetry
+Collector. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the Collector's reachable endpoint
+and `OTEL_EXPORTER_OTLP_PROTOCOL` to `grpc` for a gRPC endpoint. Without an endpoint
+override, the SDK defaults to `localhost:4317`. See the public
+[OpenTelemetry .NET exporter guide](https://opentelemetry.io/docs/languages/dotnet/exporters/)
+for OTLP configuration.
+
+Replace `aws` with `otlp` and `console,aws` with `console,otlp` before upgrading.
+The Collector owns AWS authentication and export destinations, not the application.
+For local development without a Collector, use `console` or `none` per signal.
+
+HTTP 5xx error records include the incoming JSON request payload, recursively redacted and
+bounded (64 KiB by default); unsafe/oversized/non-JSON bodies have explicit omission metadata.
+
+The logging repository also provides the separate, opt-in
+`Simplic.OxS.Logging.EventLog.Extension` RabbitMQ publisher and customer event storage service.
+Its README describes the public API and event retention.
+
 ## The Ox Schema and OxQL
 
 Every service built on `Simplic.OxS.Server` publishes `GET /schema`, a document describing its
